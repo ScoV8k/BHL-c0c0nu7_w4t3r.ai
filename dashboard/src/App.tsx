@@ -5,7 +5,6 @@ import type { IncidentPatch } from "@/components/incident-card"
 import { IncidentList } from "@/components/incident-list"
 import { IncidentMap } from "@/components/incident-map"
 import { ThemeProvider } from "@/components/theme-provider"
-import { TopBar } from "@/components/top-bar"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { INCIDENTS } from "@/data/incidents"
 
@@ -19,8 +18,6 @@ export default function App() {
     () => INCIDENTS.map((i) => ({ ...i, ...overrides[i.id] })),
     [overrides],
   )
-  const pendingCount = incidents.filter((i) => i.status === "pending").length
-
   const updateIncident = (id: number, patch: IncidentPatch) =>
     setOverrides((prev) => ({ ...prev, [id]: { ...prev[id], ...patch } }))
 
@@ -29,7 +26,6 @@ export default function App() {
       <TooltipProvider>
         <div className="h-svh bg-[#E9ECF1] p-4 dark:bg-neutral-950">
           <div className="flex h-full flex-col overflow-hidden rounded-2xl bg-background shadow-xl dark:ring-1 dark:ring-white/10">
-            <TopBar pendingCount={pendingCount} />
             <div className="flex min-h-0 flex-1">
               <IconRail />
               <aside className="w-[460px] shrink-0 border-r">

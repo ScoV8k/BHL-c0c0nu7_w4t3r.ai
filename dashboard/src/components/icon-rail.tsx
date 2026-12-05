@@ -1,5 +1,12 @@
 import * as React from "react"
-import { BoxesIcon, LayoutDashboardIcon, MessageSquareIcon, Settings2Icon, UsersIcon } from "lucide-react"
+import {
+  BoxesIcon,
+  LayoutDashboardIcon,
+  MessageSquareIcon,
+  Settings2Icon,
+  SirenIcon,
+  UsersIcon,
+} from "lucide-react"
 
 import { SettingsDialog } from "@/components/settings-dialog"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -50,6 +57,14 @@ export function IconRail() {
 
   return (
     <nav aria-label="Widoki" className="flex w-[72px] shrink-0 flex-col border-r py-4">
+      <div className="mb-4 flex justify-center">
+        <span
+          className="flex size-10 items-center justify-center rounded-xl bg-red-600 text-white"
+          title="c0c0nu7_w4t3r.ai"
+        >
+          <SirenIcon className="size-5" aria-hidden="true" />
+        </span>
+      </div>
       <div className="flex flex-col gap-2">
         {ITEMS.map((item) => (
           <RailButton key={item.label} {...item} />
