@@ -40,7 +40,8 @@ export default function App() {
                   onChange={updateIncident}
                 />
               </aside>
-              <main className="relative min-w-0 flex-1">
+              {/* isolate: z-indeksy Leaflet (400-1000) zostają wewnątrz mapy i nie przykrywają okien dialogowych */}
+              <main className="relative isolate min-w-0 flex-1">
                 <IncidentMap incidents={incidents} selectedId={selectedId} onSelect={setSelectedId} />
               </main>
             </div>
