@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Plik mapy offline (duży, generowany: npm run map:extract)
+public/map/*.pmtiles
