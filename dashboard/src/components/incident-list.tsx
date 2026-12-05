@@ -2,8 +2,9 @@ import * as React from "react"
 import { CircleCheckIcon, CircleDotIcon, TimerIcon } from "lucide-react"
 
 import { IncidentCard, type IncidentPatch } from "@/components/incident-card"
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { statusGroup, type Incident, type StatusFilter } from "@/data/incidents"
+import { IncidentFiltersBar } from "@/components/incident-filters-bar"
+import { statusGroup, type Incident } from "@/data/incidents"
+import type { IncidentFilters } from "@/lib/incident-filters"
 
 const COUNTERS = [
   { key: "pending", label: "Do zatwierdzenia", icon: CircleDotIcon, tone: "bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300" },
@@ -13,25 +14,25 @@ const COUNTERS = [
 
 export function IncidentList({
   incidents,
+  visible,
+  filters,
+  onFiltersChange,
   selectedId,
   onSelect,
   onChange,
 }: {
-  incidents: Incident[]
+  incidents: Incident[] // wszystkie (do liczników)
+  visible: Incident[] // po filtrach i sortowaniu (lista i mapa)
+  filters: IncidentFilters
+  onFiltersChange: (f: IncidentFilters) => void
   selectedId: number | null
   onSelect: (id: number | null) => void
   onChange: (id: number, patch: IncidentPatch) => void
 }) {
-  const [filter, setFilter] = React.useState<StatusFilter>("all")
   const cardRefs = React.useRef(new Map<number, HTMLElement>())
 
   const counts = { pending: 0, active: 0, closed: 0 }
   for (const i of incidents) counts[statusGroup(i.status)]++
-
-  // Wybrane zgłoszenie zawsze widoczne, nawet jeśli filtr by je ukrył (np. po kliknięciu pinezki).
-  const visible = incidents.filter(
-    (i) => filter === "all" || statusGroup(i.status) === filter || i.id === selectedId,
-  )
 
   // Po kliknięciu pinezki przewiń listę do rozwiniętej karty.
   React.useEffect(() => {
@@ -56,14 +57,7 @@ export function IncidentList({
             </div>
           ))}
         </div>
-        <Tabs value={filter} onValueChange={(v) => setFilter(v as StatusFilter)}>
-          <TabsList className="w-full">
-            <TabsTrigger value="all">Wszystkie</TabsTrigger>
-            <TabsTrigger value="pending">Nowe</TabsTrigger>
-            <TabsTrigger value="active">W toku</TabsTrigger>
-            <TabsTrigger value="closed">Zakończone</TabsTrigger>
-          </TabsList>
-        </Tabs>
+        <IncidentFiltersBar filters={filters} onChange={onFiltersChange} />
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-6 pb-6">
         {visible.map((incident) => (
@@ -80,7 +74,7 @@ export function IncidentList({
           />
         ))}
         {visible.length === 0 && (
-          <p className="py-8 text-center text-sm text-muted-foreground">Brak zgłoszeń w tym widoku</p>
+          <p className="py-8 text-center text-sm text-muted-foreground">Brak zgłoszeń dla wybranych filtrów</p>
         )}
       </div>
     </div>
