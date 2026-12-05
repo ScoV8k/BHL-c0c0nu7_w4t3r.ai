@@ -63,7 +63,7 @@ export function IncidentCard({
     <article
       ref={cardRef}
       className={cn(
-        "relative overflow-hidden rounded-lg border bg-card transition-shadow",
+        "relative shrink-0 overflow-hidden rounded-lg border bg-card transition-shadow",
         expanded ? "shadow-lg ring-1 ring-foreground/10" : "hover:shadow-md",
       )}
     >
