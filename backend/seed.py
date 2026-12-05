@@ -8,9 +8,9 @@ from datetime import datetime, timedelta, timezone
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from app import db
 
-CENTER = (51.1079, 17.0385)  # Wrocław; zmień na swoje miasto z OSM
-STREETS = ["Odrzańska", "Wybrzeże Słowackiego", "Kościuszki", "Traugutta", "Ślężna",
-           "Grunwaldzka", "Bema", "Mostowa", "Dubois", "Jedności Narodowej"]
+CENTER = (52.2297, 21.0122)  # Warszawa (centrum)
+STREETS = ["Wał Miedzeszyński", "Wybrzeże Kościuszkowskie", "Targowa", "Marszałkowska", "Okopowa",
+           "Grochowska", "Puławska", "Solec", "Nowy Świat", "Radzymińska"]
 HAZARDS = ["water"] * 6 + ["medical", "supplies", "property", "electric", "info"]
 TEXTS = {
     "water": ["Woda wchodzi do piwnicy, rośnie z minuty na minutę.",

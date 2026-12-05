@@ -87,6 +87,18 @@ Widoki (liczy baza, nie model): `unit_counts` (typ x status), `incident_assignme
 - **Wykrywanie niespójności** (czerwone w dokumentacji): `geo_confidence` i sprzeczne adresy w jednym
   incydencie wystarczą do prostego wykrywania bez dodatkowych tabel.
 
+## Szybki start (każdy u siebie)
+
+`data/app.db` nie jest w gitie, więc każdy generuje własną bazę jedną komendą z głównego katalogu repo:
+
+```bash
+pip install -r requirements.txt
+python backend/seed.py --reset
+```
+
+Gotowe: `data/app.db` ma schemat i dane testowe (Warszawa, powódź). Domyślny `--seed 42` daje u wszystkich
+te same dane, więc wyniki testów da się porównywać. Samą pustą bazę utworzysz przez `python backend/app/db.py`.
+
 ## Dane testowe
 
 ```bash
@@ -97,7 +109,7 @@ python backend/seed.py --reset --seed 7 # inny losowy zestaw (domyślnie 42, pow
 Generuje scenariusz powodzi: 14 jednostek, 12 wolontariuszy (aktywni, ze zgodą, różne umiejętności),
 8 incydentów, ok. 28 zgłoszeń (duplikaty w promieniu ok. 300 m, co czwarte ze sprzeczną lokalizacją),
 `classifications`, przydziały w różnych stanach, jedna zgoda `pending` i jedna procedura.
-Centrum miasta to stała `CENTER` w [backend/seed.py](backend/seed.py) (domyślnie Wrocław, zmień na swoje miasto z OSM).
+Centrum miasta to stała `CENTER` w [backend/seed.py](backend/seed.py) (Warszawa; zmień, jeśli zmienicie miasto z OSM).
 
 Szybkie sprawdzenie:
 
