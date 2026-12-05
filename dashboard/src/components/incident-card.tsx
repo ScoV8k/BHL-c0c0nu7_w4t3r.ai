@@ -36,7 +36,7 @@ function SectionLabel({ children }: { children: React.ReactNode }) {
 
 function MetaLabel({ icon, children }: { icon: React.ReactNode; children: React.ReactNode }) {
   return (
-    <span className="flex items-center gap-1 text-[11px] tracking-wide text-muted-foreground uppercase [&>svg]:size-3">
+    <span className="flex items-center gap-1 text-[11px] tracking-wide whitespace-nowrap text-muted-foreground uppercase [&>svg]:size-3">
       {icon}
       {children}
     </span>
@@ -63,18 +63,23 @@ export function IncidentCard({
     <article
       ref={cardRef}
       className={cn(
-        "rounded-lg border border-l-4 bg-card transition-shadow",
+        "relative overflow-hidden rounded-lg border bg-card transition-shadow",
         expanded ? "shadow-lg ring-1 ring-foreground/10" : "hover:shadow-md",
       )}
-      style={{ borderLeftColor: style.color }}
     >
+      {/* Pasek priorytetu: osobny element, prosty i przycięty przez zaokrąglenie karty */}
+      <span
+        aria-hidden="true"
+        className="absolute inset-y-0 left-0 w-1"
+        style={{ backgroundColor: style.color }}
+      />
       <button
         type="button"
         onClick={onToggle}
         aria-expanded={expanded}
-        className="grid w-full grid-cols-[72px_88px_minmax(0,1fr)_16px] items-start gap-x-3 gap-y-1 px-4 py-3 text-left focus-visible:outline-2 focus-visible:outline-ring"
+        className="grid w-full grid-cols-[128px_64px_minmax(0,1fr)_16px] items-start gap-x-3 gap-y-1 px-4 py-3 text-left focus-visible:outline-2 focus-visible:outline-ring"
       >
-        <span className="text-[11px] tracking-wide text-muted-foreground uppercase">
+        <span className="truncate text-[11px] tracking-wide whitespace-nowrap text-muted-foreground uppercase">
           {STATUS_LABEL[incident.status]}
         </span>
         <MetaLabel icon={<ClockIcon />}>Czas</MetaLabel>
