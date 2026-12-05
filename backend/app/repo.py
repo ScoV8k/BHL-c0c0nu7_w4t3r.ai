@@ -15,7 +15,7 @@ from . import db
 
 HAZARDS = {"water", "fire_smoke", "gas", "electric", "collapse", "medical", "supplies", "property", "info"}
 INCIDENT_STATUSES = ["new", "analysis", "assigned", "in_progress", "done"]
-OVERBOOK = 1.5            # zaproszenia = potrzebna liczba x 1,5
+OVERBOOK = 1.0            # zaproszenia = potrzebna liczba x 1,0
 INVITE_TTL_MIN = 10       # brak odpowiedzi -> kolejna fala
 SMS_COMMANDS = {"START", "TAK", "NIE", "JESTEM", "KONIEC", "POMOC", "STOP"}
 
