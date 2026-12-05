@@ -1,13 +1,11 @@
 import type { Incident, IncidentStatus, Priority } from "@/data/incidents"
 
 export type SortOrder = "newest" | "priority"
-export type TimeRange = "hour" | "today" | "all"
 
 export type IncidentFilters = {
   sort: SortOrder
   priorities: Priority[]
   statuses: IncidentStatus[]
-  time: TimeRange
 }
 
 export const ALL_PRIORITIES: Priority[] = ["P1", "P2", "P3", "P4"]
@@ -24,14 +22,12 @@ export const DEFAULT_FILTERS: IncidentFilters = {
   sort: "newest",
   priorities: ALL_PRIORITIES,
   statuses: ALL_STATUSES.filter((s) => s !== "closed"),
-  time: "all",
 }
 
 export function isDefaultFilters(f: IncidentFilters) {
   const same = <T,>(a: T[], b: T[]) => a.length === b.length && a.every((x) => b.includes(x))
   return (
     f.sort === DEFAULT_FILTERS.sort &&
-    f.time === DEFAULT_FILTERS.time &&
     same(f.priorities, DEFAULT_FILTERS.priorities) &&
     same(f.statuses, DEFAULT_FILTERS.statuses)
   )
@@ -63,14 +59,11 @@ export function applyFilters(
   f: IncidentFilters,
   selectedId: number | null,
 ): Incident[] {
-  const newest = Math.max(...incidents.map((i) => minutes(i.time)))
-  const inTime = (i: Incident) => f.time !== "hour" || newest - minutes(i.time) <= 60
-
   return incidents
     .filter(
       (i) =>
         i.id === selectedId ||
-        (f.priorities.includes(i.priority) && f.statuses.includes(i.status) && inTime(i)),
+        (f.priorities.includes(i.priority) && f.statuses.includes(i.status)),
     )
     .sort(compare(f.sort))
 }

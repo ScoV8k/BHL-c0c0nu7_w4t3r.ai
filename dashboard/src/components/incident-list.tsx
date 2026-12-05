@@ -42,7 +42,7 @@ export function IncidentList({
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex flex-col gap-5 px-6 pt-6 pb-4">
+      <div className="flex flex-col gap-4 px-6 pt-5 pb-3">
         <h2 className="text-2xl font-semibold">Zgłoszenia</h2>
         <div className="grid grid-cols-3 gap-3">
           {COUNTERS.map(({ key, label, icon: Icon, tone }) => (

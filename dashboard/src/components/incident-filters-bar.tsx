@@ -6,11 +6,12 @@ import {
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { PRIORITY_STYLE, STATUS_LABEL, type IncidentStatus, type Priority } from "@/data/incidents"
+import { PRIORITY_STYLE, STATUS_LABEL } from "@/data/incidents"
 import {
   ALL_PRIORITIES,
   ALL_STATUSES,
@@ -18,18 +19,32 @@ import {
   isDefaultFilters,
   type IncidentFilters,
   type SortOrder,
-  type TimeRange,
 } from "@/lib/incident-filters"
-import { cn } from "@/lib/utils"
 
-const TIME_LABEL: Record<TimeRange, string> = {
-  hour: "Ostatnia godzina",
-  today: "Dziś",
-  all: "Cały czas",
+const SORT_LABEL: Record<SortOrder, string> = {
+  newest: "Najnowsze",
+  priority: "Najważniejsze",
 }
 
-function FieldLabel({ children }: { children: React.ReactNode }) {
-  return <span className="w-20 shrink-0 text-xs text-muted-foreground">{children}</span>
+function toggle<T>(list: T[], value: T, on: boolean) {
+  return on ? [...list, value] : list.filter((x) => x !== value)
+}
+
+// Krótki przycisk: sama nazwa + licznik zaznaczonych, gdy filtr coś ukrywa. Nic się nie ucina.
+function FilterButton({ label, count }: { label: string; count?: number }) {
+  return (
+    <DropdownMenuTrigger asChild>
+      <Button variant="outline" size="sm" className="gap-1 font-normal">
+        {label}
+        {count != null && (
+          <span className="rounded-full bg-primary px-1.5 text-[10px] font-semibold text-primary-foreground tabular-nums">
+            {count}
+          </span>
+        )}
+        <ChevronDownIcon className="text-muted-foreground" />
+      </Button>
+    </DropdownMenuTrigger>
+  )
 }
 
 export function IncidentFiltersBar({
@@ -41,117 +56,82 @@ export function IncidentFiltersBar({
 }) {
   const set = (patch: Partial<IncidentFilters>) => onChange({ ...filters, ...patch })
 
-  const toggleStatus = (s: IncidentStatus, on: boolean) =>
-    set({ statuses: on ? [...filters.statuses, s] : filters.statuses.filter((x) => x !== s) })
-
-  const statusSummary =
-    filters.statuses.length === ALL_STATUSES.length
-      ? "Wszystkie"
-      : filters.statuses.length === 0
-        ? "Żaden"
-        : filters.statuses.length === 1
-          ? STATUS_LABEL[filters.statuses[0]]
-          : `${filters.statuses.length} z ${ALL_STATUSES.length}`
-
   return (
-    <div className="flex flex-col gap-2.5">
-      <div className="flex items-center gap-2">
-        <FieldLabel>Sortuj</FieldLabel>
-        <ToggleGroup
-          type="single"
-          variant="outline"
-          size="sm"
-          value={filters.sort}
-          onValueChange={(v) => v && set({ sort: v as SortOrder })}
-          className="flex-1"
-        >
-          <ToggleGroupItem value="newest" className="flex-1">
-            Najnowsze
-          </ToggleGroupItem>
-          <ToggleGroupItem value="priority" className="flex-1">
-            Najważniejsze
-          </ToggleGroupItem>
-        </ToggleGroup>
-      </div>
-
-      <div className="flex items-center gap-2">
-        <FieldLabel>Priorytet</FieldLabel>
-        <ToggleGroup
-          type="multiple"
-          variant="outline"
-          size="sm"
-          value={filters.priorities}
-          onValueChange={(v) => set({ priorities: v as Priority[] })}
-          className="flex-1"
-        >
-          {ALL_PRIORITIES.map((p) => (
-            <ToggleGroupItem
-              key={p}
-              value={p}
-              aria-label={`${p}: ${PRIORITY_STYLE[p].label}`}
-              className={cn(
-                "flex-1 font-bold",
-                filters.priorities.includes(p) && PRIORITY_STYLE[p].className,
-              )}
-            >
-              {p}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
-      </div>
-
-      <div className="flex items-center gap-2">
-        <FieldLabel>Status</FieldLabel>
+    <div className="flex flex-wrap items-center gap-2">
         <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="sm" className="flex-1 justify-between font-normal">
-              {statusSummary}
-              <ChevronDownIcon className="text-muted-foreground" />
-            </Button>
-          </DropdownMenuTrigger>
+          <FilterButton label={SORT_LABEL[filters.sort]} />
+          <DropdownMenuContent align="start" className="w-48">
+            <DropdownMenuLabel>Kolejność</DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            <DropdownMenuRadioGroup
+              value={filters.sort}
+              onValueChange={(v) => set({ sort: v as SortOrder })}
+            >
+              {(Object.keys(SORT_LABEL) as SortOrder[]).map((s) => (
+                <DropdownMenuRadioItem key={s} value={s}>
+                  {SORT_LABEL[s]}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+
+        <DropdownMenu>
+          <FilterButton
+            label="Priorytet"
+            count={filters.priorities.length < ALL_PRIORITIES.length ? filters.priorities.length : undefined}
+          />
           <DropdownMenuContent align="start" className="w-56">
+            <DropdownMenuLabel>Pokaż priorytety</DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            {ALL_PRIORITIES.map((p) => (
+              <DropdownMenuCheckboxItem
+                key={p}
+                checked={filters.priorities.includes(p)}
+                onCheckedChange={(on) => set({ priorities: toggle(filters.priorities, p, on === true) })}
+                onSelect={(e) => e.preventDefault()} // menu zostaje otwarte przy zaznaczaniu kilku
+              >
+                <span
+                  aria-hidden="true"
+                  className="size-2.5 rounded-full"
+                  style={{ backgroundColor: PRIORITY_STYLE[p].color }}
+                />
+                <span className="font-semibold">{p}</span>
+                <span className="text-muted-foreground">{PRIORITY_STYLE[p].label}</span>
+              </DropdownMenuCheckboxItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+
+        <DropdownMenu>
+          <FilterButton
+            label="Status"
+            count={filters.statuses.length < ALL_STATUSES.length ? filters.statuses.length : undefined}
+          />
+          <DropdownMenuContent align="end" className="w-56">
             <DropdownMenuLabel>Pokaż statusy</DropdownMenuLabel>
             <DropdownMenuSeparator />
             {ALL_STATUSES.map((s) => (
               <DropdownMenuCheckboxItem
                 key={s}
                 checked={filters.statuses.includes(s)}
-                onCheckedChange={(on) => toggleStatus(s, on === true)}
-                onSelect={(e) => e.preventDefault()} // menu zostaje otwarte przy zaznaczaniu kilku
+                onCheckedChange={(on) => set({ statuses: toggle(filters.statuses, s, on === true) })}
+                onSelect={(e) => e.preventDefault()}
               >
                 {STATUS_LABEL[s]}
               </DropdownMenuCheckboxItem>
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
-      </div>
-
-      <div className="flex items-center gap-2">
-        <FieldLabel>Czas</FieldLabel>
-        <ToggleGroup
-          type="single"
-          variant="outline"
-          size="sm"
-          value={filters.time}
-          onValueChange={(v) => v && set({ time: v as TimeRange })}
-          className="flex-1"
-        >
-          {(Object.keys(TIME_LABEL) as TimeRange[]).map((t) => (
-            <ToggleGroupItem key={t} value={t} className="flex-1 text-xs">
-              {TIME_LABEL[t]}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
-      </div>
 
       {!isDefaultFilters(filters) && (
         <Button
           variant="ghost"
           size="sm"
-          className="self-end text-muted-foreground"
+          className="ml-auto text-muted-foreground"
           onClick={() => onChange(DEFAULT_FILTERS)}
         >
-          <XIcon /> Wyczyść filtry
+          <XIcon /> Wyczyść
         </Button>
       )}
     </div>
