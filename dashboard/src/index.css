@@ -151,10 +151,6 @@
   white-space: nowrap;
   box-shadow: 0 2px 6px rgb(0 0 0 / 0.15);
 }
-.incident-pin__label small {
-  font-size: 10px;
-  opacity: 0.8;
-}
 .incident-pin__dot {
   width: 12px;
   height: 12px;

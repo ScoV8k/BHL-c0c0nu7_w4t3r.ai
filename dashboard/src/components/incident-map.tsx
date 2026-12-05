@@ -17,7 +17,7 @@ function pinIcon(incident: Incident, selected: boolean) {
     iconSize: [120, 56],
     iconAnchor: [60, 52],
     html: `<div class="incident-pin${selected ? " incident-pin--selected" : ""}" style="--pin:${s.color};--pin-text:${s.text}">
-      <span class="incident-pin__label">#${incident.id} <small>${incident.priority}</small></span>
+      <span class="incident-pin__label">#${incident.id}</span>
       <span class="incident-pin__dot"></span>
     </div>`,
   })
