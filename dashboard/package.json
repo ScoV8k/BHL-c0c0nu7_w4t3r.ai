@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "map:extract": "pmtiles extract https://build.protomaps.com/20261205.pmtiles public/map/warszawa.pmtiles --bbox=20.85,52.09,21.28,52.37 --maxzoom=15"
+    "map:extract": "./pmtiles.exe extract https://build.protomaps.com/20261205.pmtiles public/map/warszawa.pmtiles --bbox=20.85,52.09,21.28,52.37 --maxzoom=15"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.0",
