@@ -4,6 +4,7 @@ import { IconRail } from "@/components/icon-rail"
 import type { IncidentPatch } from "@/components/incident-card"
 import { IncidentList } from "@/components/incident-list"
 import { IncidentMap } from "@/components/incident-map"
+import { ThemeProvider } from "@/components/theme-provider"
 import { TopBar } from "@/components/top-bar"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { INCIDENTS } from "@/data/incidents"
@@ -24,26 +25,28 @@ export default function App() {
     setOverrides((prev) => ({ ...prev, [id]: { ...prev[id], ...patch } }))
 
   return (
-    <TooltipProvider>
-      <div className="h-svh bg-[#E9ECF1] p-4">
-        <div className="flex h-full flex-col overflow-hidden rounded-2xl bg-background shadow-xl">
-          <TopBar pendingCount={pendingCount} />
-          <div className="flex min-h-0 flex-1">
-            <IconRail />
-            <aside className="w-[460px] shrink-0 border-r">
-              <IncidentList
-                incidents={incidents}
-                selectedId={selectedId}
-                onSelect={setSelectedId}
-                onChange={updateIncident}
-              />
-            </aside>
-            <main className="relative min-w-0 flex-1">
-              <IncidentMap incidents={incidents} selectedId={selectedId} onSelect={setSelectedId} />
-            </main>
+    <ThemeProvider>
+      <TooltipProvider>
+        <div className="h-svh bg-[#E9ECF1] p-4 dark:bg-neutral-950">
+          <div className="flex h-full flex-col overflow-hidden rounded-2xl bg-background shadow-xl dark:ring-1 dark:ring-white/10">
+            <TopBar pendingCount={pendingCount} />
+            <div className="flex min-h-0 flex-1">
+              <IconRail />
+              <aside className="w-[460px] shrink-0 border-r">
+                <IncidentList
+                  incidents={incidents}
+                  selectedId={selectedId}
+                  onSelect={setSelectedId}
+                  onChange={updateIncident}
+                />
+              </aside>
+              <main className="relative min-w-0 flex-1">
+                <IncidentMap incidents={incidents} selectedId={selectedId} onSelect={setSelectedId} />
+              </main>
+            </div>
           </div>
         </div>
-      </div>
-    </TooltipProvider>
+      </TooltipProvider>
+    </ThemeProvider>
   )
 }

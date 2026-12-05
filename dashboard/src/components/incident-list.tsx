@@ -6,9 +6,9 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { statusGroup, type Incident, type StatusFilter } from "@/data/incidents"
 
 const COUNTERS = [
-  { key: "pending", label: "Do zatwierdzenia", icon: CircleDotIcon, tone: "bg-orange-100 text-orange-700" },
-  { key: "active", label: "W toku", icon: TimerIcon, tone: "bg-blue-100 text-blue-700" },
-  { key: "closed", label: "Zakończone", icon: CircleCheckIcon, tone: "bg-green-100 text-green-700" },
+  { key: "pending", label: "Do zatwierdzenia", icon: CircleDotIcon, tone: "bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300" },
+  { key: "active", label: "W toku", icon: TimerIcon, tone: "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300" },
+  { key: "closed", label: "Zakończone", icon: CircleCheckIcon, tone: "bg-green-100 text-green-700 dark:bg-green-950 dark:text-green-300" },
 ] as const
 
 export function IncidentList({

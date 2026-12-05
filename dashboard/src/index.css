@@ -173,3 +173,34 @@
   height: 16px;
   outline: 4px solid rgb(17 24 39 / 0.25);
 }
+
+/* Tryb ciemny: pinezki i kontrolki Leaflet */
+.dark .incident-pin__label {
+  background: #111827;
+  color: #f9fafb;
+  border-color: var(--pin);
+}
+.dark .incident-pin__dot {
+  border-color: #111827;
+}
+.dark .incident-pin--selected .incident-pin__dot {
+  outline-color: rgb(249 250 251 / 0.35);
+}
+.dark .leaflet-container {
+  background: #0e1117;
+}
+.dark .leaflet-bar a {
+  background: #1f2937;
+  color: #f9fafb;
+  border-color: #374151;
+}
+.dark .leaflet-bar a:hover {
+  background: #374151;
+}
+.dark .leaflet-control-attribution {
+  background: rgb(17 24 39 / 0.8);
+  color: #9ca3af;
+}
+.dark .leaflet-control-attribution a {
+  color: #93c5fd;
+}

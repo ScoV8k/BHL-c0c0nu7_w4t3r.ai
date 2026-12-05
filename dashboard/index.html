@@ -5,6 +5,14 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Dashboard operatora 112</title>
+    <script>
+      // Ustaw motyw przed pierwszym renderem (bez mignięcia). Klucz jak w theme-provider.tsx.
+      ;(function () {
+        var t = localStorage.getItem("dashboard-theme") || "system"
+        var dark = t === "dark" || (t === "system" && matchMedia("(prefers-color-scheme: dark)").matches)
+        if (dark) document.documentElement.classList.add("dark")
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>

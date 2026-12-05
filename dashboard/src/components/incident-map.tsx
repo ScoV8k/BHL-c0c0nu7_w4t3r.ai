@@ -2,13 +2,24 @@ import * as React from "react"
 import L from "leaflet"
 import { MapContainer, Marker, TileLayer, ZoomControl, useMap } from "react-leaflet"
 
+import { useTheme } from "@/components/theme-provider"
 import { PRIORITY_STYLE, type Incident } from "@/data/incidents"
 
 const WARSAW: [number, number] = [52.2397, 21.0122]
 
 // UWAGA: kafelki z internetu tylko na czas developmentu.
-// Docelowo (blackout) URL wskaże lokalnie serwowane kafelki Warszawy.
-const TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+// Docelowo (blackout) oba URL-e wskażą lokalnie serwowane zestawy kafelków Warszawy (jasny i ciemny).
+const TILES = {
+  light: {
+    url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+  },
+  dark: {
+    url: "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
+    attribution:
+      '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
+  },
+}
 
 function pinIcon(incident: Incident, selected: boolean) {
   const s = PRIORITY_STYLE[incident.priority]
@@ -43,13 +54,13 @@ export function IncidentMap({
   onSelect: (id: number) => void
 }) {
   const selected = incidents.find((i) => i.id === selectedId) ?? null
+  const { resolvedTheme } = useTheme()
+  const tiles = TILES[resolvedTheme]
 
   return (
     <MapContainer center={WARSAW} zoom={12} zoomControl={false} scrollWheelZoom className="h-full w-full">
-      <TileLayer
-        url={TILE_URL}
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-      />
+      {/* key wymusza podmianę warstwy przy zmianie motywu */}
+      <TileLayer key={resolvedTheme} url={tiles.url} attribution={tiles.attribution} />
       <ZoomControl position="bottomright" />
       <FocusSelected incident={selected} />
       {incidents.map((incident) => {
