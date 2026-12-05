@@ -1,0 +1,30 @@
+import sys, pathlib
+import pytest
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+
+from backend.app import db  # noqa: E402
+
+
+@pytest.fixture
+def empty_db(tmp_path, monkeypatch):
+    """Czysta baza ze schematem, bez danych."""
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "test.db")
+    db.init()
+    return db.DB_PATH
+
+
+@pytest.fixture
+def seeded_db(empty_db):
+    """Baza z danymi z seed.py (seed=42, powtarzalna)."""
+    from backend import seed
+    seed.run(seed=42, reset=True)
+    return empty_db
+
+
+@pytest.fixture
+def client(seeded_db):
+    from fastapi.testclient import TestClient
+    from backend.app.main import app
+    return TestClient(app)

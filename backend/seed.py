@@ -5,8 +5,8 @@ tylko tutaj (narzędzie deweloperskie); aplikacja zapisuje przez API."""
 import argparse, json, random, sys, pathlib
 from datetime import datetime, timedelta, timezone
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from app import db
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+from backend.app import db
 
 CENTER = (52.2297, 21.0122)  # Warszawa (centrum)
 STREETS = ["Wał Miedzeszyński", "Wybrzeże Kościuszkowskie", "Targowa", "Marszałkowska", "Okopowa",
@@ -30,16 +30,12 @@ def jitter(m, rng):  # ~m metrów od środka
     return CENTER[0] + rng.uniform(-d, d), CENTER[1] + rng.uniform(-d, d) * 1.6
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--reset", action="store_true")
-    ap.add_argument("--seed", type=int, default=42)
-    a = ap.parse_args()
-    rng = random.Random(a.seed)
-    if a.reset and db.DB_PATH.exists():
+def run(seed=42, reset=False):
+    """Wypełnia bazę danymi testowymi (używane też przez testy)."""
+    rng = random.Random(seed)
+    if reset and db.DB_PATH.exists():
         db.DB_PATH.unlink()
-    db.DB_PATH.parent.mkdir(exist_ok=True)
-    db.init()
+        db.init()
     now = datetime.now(timezone.utc)
     iso = lambda t: t.strftime("%Y-%m-%d %H:%M:%S")
 
@@ -113,6 +109,14 @@ def main():
         c.execute("INSERT INTO procedures(hazard,audience,title,body,source,approved) VALUES"
                   "('water','volunteer','Zalana piwnica','Nie wchodź do wody powyżej kolan. Odłącz prąd tylko jeśli skrzynka jest sucha.','seed',1)")
     print(f"Seed OK: {n_reports} zgłoszeń, 8 incydentów, 12 wolontariuszy ->", db.DB_PATH)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--reset", action="store_true")
+    ap.add_argument("--seed", type=int, default=42)
+    a = ap.parse_args()
+    run(a.seed, a.reset)
 
 
 if __name__ == "__main__":

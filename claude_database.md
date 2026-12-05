@@ -122,3 +122,16 @@ Do większych testów: zwiększ pętle w `seed.py`, albo wygeneruj zgłoszenia m
 krótkich zgłoszeń na 112 o powodzi, część duplikatów, część ze sprzecznym adresem") i wrzuć je przez API
 `POST /calls/{id}/chunks` jak prawdziwą transkrypcję. Do testów deduplikacji i priorytetu wystarczy seed.
 Uwaga: dane są syntetyczne, numery `+48500...` to fikcyjne numery testowe.
+
+## Warstwa zapytań i testy
+
+- [backend/app/repo.py](backend/app/repo.py): wąskie funkcje odczytu i zapisu (zgłoszenia, incydenty, jednostki,
+  wolontariusze, przydziały, SMS, zgody, audyt). Reguły z CLAUDE.md są w kodzie: podniesienie priorytetu od razu,
+  obniżenie, wysyłka jednostek/wolontariuszy, wybór opcji i zamknięcie ze służbami tylko przez `approvals`
+  (`decide_approval` woła człowiek). Każdy zapis trafia do `audit_log`.
+- [backend/app/main.py](backend/app/main.py): endpointy HTTP nad `repo.py`. Dokumentacja interaktywna: `/docs`.
+  Start: `uvicorn backend.app.main:app --reload`.
+- Testy: `python -m pytest backend -q`. Każdy test dostaje własną bazę w katalogu tymczasowym (nie rusza `data/app.db`).
+  `test_schema_and_seed.py` pilnuje kontraktu schematu i seeda, `test_repo.py` zapytań i reguł, `test_api.py` przebiegu przez HTTP.
+  Zmieniasz schemat lub funkcję: odpal testy, a czerwony test pokaże, co się rozjechało.
+- Nowa funkcja: dodaj ją do `repo.py` (z `audit(...)` przy zapisie), endpoint do `main.py`, test do `test_repo.py`.
