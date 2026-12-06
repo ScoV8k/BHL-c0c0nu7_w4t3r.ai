@@ -124,8 +124,8 @@ Oczekiwane wyjście LLM-a (wymuszony JSON, to samo co w kontrakcie A -> C):
 ```
 
 - `summary`: 1-3 zdania, jedno pole tekstowe w `incidents.summary`.
-- `fields.address`: tekst z cyframi, nie słownie ("czterdzieści pięć" -> "45"). `fields.victims`: `"1"`, `"2-5"`,
-  `"6+"` albo `null`, gdy nie wiadomo (brak danych nigdy nie obniża priorytetu).
+- `fields.address`: tekst z cyframi, nie słownie ("czterdzieści pięć" -> "45"). `fields.victims`: `"0"` (brak poszkodowanych),
+  `"1"`, `"2-5"`, `"6+"` albo `null`, gdy nie wiadomo (brak danych nigdy nie obniża priorytetu).
 - LLM nie ustala priorytetu ani scenariusza. Robi to silnik reguł.
 
 Dalej potok zapisuje wszystko jednym wywołaniem `POST /incidents/{id}/evaluate`:
@@ -188,5 +188,5 @@ Nowa funkcja: dodaj ją do `repo.py` (z `audit(...)` przy zapisie), endpoint do 
    (symulacja albo operator); KONIEC działa też bez tego kroku. Komendy `JESTEM` i `POMOC` z pierwszej dokumentacji
    zostały zastąpione przez `PROBLEM`.
 7. **Reguły YAML, okna krytyczne i ETA** (silnik C) nie są w bazie. `evaluate` tylko zapisuje ich wynik.
-8. **Poszkodowani:** kolumna `victims` ma wartości `1`, `2-5`, `6+` (ASCII), a etykieta `poszkodowani` w dashboardzie
+8. **Poszkodowani:** kolumna `victims` ma wartości `0`, `1`, `2-5`, `6+` (ASCII; `0` = brak poszkodowanych, `NULL` = nie wiadomo), a etykieta `poszkodowani` w dashboardzie
    `"2–5"` (en dash). Warto ujednolicić po stronie interfejsu.

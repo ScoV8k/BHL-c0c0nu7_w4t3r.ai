@@ -4,7 +4,7 @@
 -- Wartości wyliczeniowe jak w dashboardzie (origin/front: dashboard/src/data/incidents.ts).
 -- Czas: "YYYY-MM-DD HH:MM:SS" w UTC.
 PRAGMA foreign_keys = ON;
-PRAGMA user_version = 2;
+PRAGMA user_version = 3;
 
 -- Zgłoszenie = jeden incydent: jedna rozmowa 112 albo jeden SMS obywatela.
 CREATE TABLE IF NOT EXISTS incidents (
@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS incidents (
   short TEXT,                      -- krótki tytuł na listę
   summary TEXT,                    -- streszczenie z LLM czyszczącego (jedno pole tekstowe)
   address TEXT, lat REAL, lon REAL,
-  victims TEXT CHECK (victims IN ('1','2-5','6+')),
+  victims TEXT CHECK (victims IN ('0','1','2-5','6+')),   -- '0' = brak poszkodowanych, NULL = nie wiadomo
   -- Pola edytowalne: JSON {pole: {value, source:'ai'|'operator', at, author}}
   -- pola: priority (P1..P4), kind, scenario (1..4), units_needed (liczba jednostek)
   fields TEXT NOT NULL DEFAULT '{}',

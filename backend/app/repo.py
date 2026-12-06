@@ -17,6 +17,7 @@ from . import db
 
 KINDS = ["medyczne", "wypadek", "pozar", "zaginiecie", "skutki_zywiolu", "pomoc_codzienna", "inne"]
 PRIORITIES = ["P1", "P2", "P3", "P4"]
+VICTIMS = ("0", "1", "2-5", "6+")           # "0" = brak poszkodowanych; NULL = nie wiadomo
 SCENARIOS_WITH_VOLUNTEERS = {1, 2, 3}      # 4 = tylko służby
 VOLUNTEER_ONLY_SCENARIOS = {1, 3}          # zamyka je KONIEC od wolontariusza
 SKILLS = ["pierwsza_pomoc", "samochod", "poszukiwania", "sprzatanie", "opieka", "noszenie", "transport"]
@@ -287,8 +288,8 @@ def update_field(incident_id, field, value, source, version, author, c=None):
         if field in EDITABLE_FIELDS:
             res = _apply_field(c, incident_id, field, value, source, author)
         elif field in PLAIN_FIELDS:
-            if field == "victims" and value not in ("1", "2-5", "6+", None):
-                raise RuleViolation("victims: 1 | 2-5 | 6+")
+            if field == "victims" and value is not None and value not in VICTIMS:
+                raise RuleViolation("victims: 0 | 1 | 2-5 | 6+")
             c.execute(f"UPDATE incidents SET {field}=? WHERE id=?", (value, incident_id))
             res = {"applied": True, "suggestion": False}
         elif field.startswith("labels."):
@@ -322,8 +323,8 @@ def evaluate_incident(incident_id, summary=None, fields=None, labels=None, resul
         for k, v in (fields or {}).items():           # address, victims z LLM czyszczącego
             if k not in ("address", "victims"):
                 raise RuleViolation("fields: address | victims")
-            if k == "victims" and v not in ("1", "2-5", "6+", None):
-                raise RuleViolation("victims: 1 | 2-5 | 6+")
+            if k == "victims" and v is not None and v not in VICTIMS:
+                raise RuleViolation("victims: 0 | 1 | 2-5 | 6+")
             if inc[k] in (None, ""):
                 c.execute(f"UPDATE incidents SET {k}=? WHERE id=?", (v, incident_id))
             elif inc[k] != v:

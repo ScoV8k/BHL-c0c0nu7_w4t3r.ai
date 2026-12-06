@@ -2,7 +2,7 @@ import sqlite3, pathlib, os, contextlib
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 # BHL_DB pozwala podmienić plik bazy (np. w testach); DB_PATH jest czytane przy każdym połączeniu.
 DB_PATH = pathlib.Path(os.environ.get("BHL_DB", ROOT / "data" / "app.db"))
-SCHEMA_VERSION = 2   # musi się zgadzać z PRAGMA user_version w schema.sql
+SCHEMA_VERSION = 3   # musi się zgadzać z PRAGMA user_version w schema.sql
 
 
 @contextlib.contextmanager

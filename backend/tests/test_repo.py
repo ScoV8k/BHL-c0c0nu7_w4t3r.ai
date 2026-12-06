@@ -327,3 +327,15 @@ def test_every_write_is_audited(empty_db):
     last = repo.list_audit(action="update_incident_field")[0]
     assert last["actor"] == "operator:ala" and last["args"]["field"] == "priority"
     assert repo.list_audit(since_id=last["id"]) == []
+
+
+def test_victims_accepts_zero_but_null_means_unknown(empty_db):
+    iid = repo.create_incident()
+    repo.evaluate_incident(iid, fields={"victims": "0"})
+    assert repo.get_incident(iid)["victims"] == "0"                           # brak poszkodowanych
+    v = repo.get_incident(iid)["version"]
+    repo.update_field(iid, "victims", None, "operator", v, "a")               # nie wiadomo
+    assert repo.get_incident(iid)["victims"] is None
+    for bad in ("7", 0, "10+"):
+        with pytest.raises(repo.RuleViolation):
+            repo.update_field(iid, "victims", bad, "operator", repo.get_incident(iid)["version"], "a")
