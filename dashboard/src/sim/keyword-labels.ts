@@ -22,6 +22,7 @@ const URGENT = /szybko|natychmiast|pilne|dziecko|nie oddycha|nie reaguje|nieprzy
 const UNSAFE = /pali sie|pozar|gaz|prad|agresyw|bron|noz|bije|topi|na jezdni|autostrad/
 const MANY_HANDS = /wielu ludzi|duzo rak|cale osiedle|cala ulica|poszukiwan|przeszukac|las/
 const VICTIMS_6 = /wielu rannych|kilkanascie|autobus|dziesiec|duzo osob/
+const VICTIMS_0 = /nikomu nic|nikt nie ucierpial|nikt nie jest ranny|bez rannych/
 const VICTIMS_2 = /dwie osoby|dwoje|troje|dwoch|trzech|kilka osob|kilku/
 
 // Ulice z danych demo (geokodowanie offline: w pełnym systemie lokalny geokoder OSM).
@@ -49,7 +50,7 @@ export function stepFromTranscript(transcript: string[]): SceneStep {
   const kind: EventKind = kindHit?.[0] ?? "inne"
   const life = LIFE.test(t)
   const lifeMaybe = !life && LIFE_MAYBE.test(t)
-  const victims: Labels["poszkodowani"]["value"] = VICTIMS_6.test(t) ? "6+" : VICTIMS_2.test(t) ? "2–5" : "1"
+  const victims: Labels["poszkodowani"]["value"] = VICTIMS_6.test(t) ? "6+" : VICTIMS_2.test(t) ? "2-5" : VICTIMS_0.test(t) ? "0" : "1"
   const unsafe = UNSAFE.test(t)
   const many = MANY_HANDS.test(t) || kind === "zaginiecie"
 

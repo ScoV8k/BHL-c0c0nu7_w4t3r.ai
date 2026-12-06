@@ -6,7 +6,7 @@ import type { Volunteer } from "@/data/volunteers"
 import { CONSENT, DONE, findDistrict, OPEN_QUESTION, QUESTIONS } from "@/sms/quiz"
 
 export type SmsResult = {
-  create?: boolean // START z nieznanego numeru: szkic profilu (register_volunteer)
+  create?: boolean // START z nieznanego numeru: nowy profil "oczekuje" (register_volunteer)
   volunteer?: Partial<Volunteer>
   replies: string[]
   incidents?: { id: number; patch: Partial<Incident> }[]
@@ -89,7 +89,7 @@ export function handleSms(raw: string, v: Volunteer | null, incidents: Incident[
       const complete = v.consent && v.availability != null && v.maxKm != null && v.limits != null
       if (complete) return { volunteer: { status: "aktywny" }, replies: ["Witamy z powrotem, profil znów jest aktywny."] }
       return {
-        volunteer: { status: "szkic", consent: false, regStep: 0, skills: [], availability: null, maxKm: null, limits: null },
+        volunteer: { status: "oczekuje", consent: false, regStep: 0, skills: [], availability: null, maxKm: null, limits: null },
         replies: [CONSENT],
       }
     }
@@ -152,7 +152,6 @@ export function handleSms(raw: string, v: Volunteer | null, incidents: Incident[
 // Dobór wolontariusza (Word): filtr twardy (aktywny, ma umiejętność, w zasięgu, bez innego zadania,
 // ograniczenia zdrowotne),
 // potem ranking (tu: odległość, przy remisie wyższe zaufanie). Bez modelu.
-const TRUST_RANK = { wysoki: 0, sredni: 1, niski: 2 }
 export function distanceKm(aLat: number, aLon: number, bLat: number, bLon: number) {
   const r = (d: number) => (d * Math.PI) / 180
   const dLat = r(bLat - aLat)
@@ -172,5 +171,5 @@ export function findVolunteer(i: Incident, volunteers: Volunteer[], incidents: I
     .filter((v) => !(v.limits === "nie może dźwigać" && i.skillsRequired.includes("noszenie")))
     .map((v) => ({ v, km: distanceKm(i.lat, i.lon, v.lat!, v.lon!) }))
     .filter(({ v, km }) => km <= (v.maxKm ?? 0))
-    .sort((a, b) => a.km - b.km || TRUST_RANK[a.v.trust] - TRUST_RANK[b.v.trust])[0] ?? null
+    .sort((a, b) => a.km - b.km || b.v.trustLevel - a.v.trustLevel)[0] ?? null
 }

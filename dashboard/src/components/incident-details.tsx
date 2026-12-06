@@ -45,6 +45,7 @@ import {
 } from "@/data/incidents"
 import { AUDIT_ACTOR_LABEL, labelText, type AuditEntry } from "@/lib/audit"
 import type { IncidentPatch } from "@/lib/overrides"
+import { skillsText } from "@/data/volunteers"
 import { RESPONSE_TIMEOUT_MS } from "@/sms/handle-sms"
 import type { UnitPick } from "@/sim/use-fleet"
 import { LiveDot } from "@/components/live-dot"
@@ -164,7 +165,7 @@ const LABEL_OPTIONS: { [K in keyof Labels]: Labels[K]["value"][] } = {
   rodzaj_zdarzenia: Object.keys(KIND_LABEL) as EventKind[],
   zagrozenie_zycia: [true, false],
   czas_krytyczny: [true, false],
-  poszkodowani: ["1", "2–5", "6+"],
+  poszkodowani: ["0", "1", "2-5", "6+"],
   bezpieczne_dla_wolontariusza: [true, false],
   potrzebne_rece: ["mało", "dużo"],
 }
@@ -411,7 +412,7 @@ export function IncidentDetails({
         {incident.skillsRequired.length > 0 && (
           <p className="pt-1 text-sm">
             <span className="text-muted-foreground">Wymagane umiejętności: </span>
-            {incident.skillsRequired.join(", ")}
+            {skillsText(incident.skillsRequired)}
           </p>
         )}
       </section>
@@ -515,7 +516,7 @@ export function IncidentDetails({
                 <li key={v.volunteer} className="flex items-center justify-between gap-2 px-3 py-1.5">
                   <span className="min-w-0">
                     <span className="font-medium">{v.volunteer}</span>
-                    <span className="text-muted-foreground"> · {v.skills.join(", ")} · {v.distanceKm} km</span>
+                    <span className="text-muted-foreground"> · {skillsText(v.skills)} · {v.distanceKm} km</span>
                   </span>
                   <span className="flex shrink-0 items-center gap-1.5">
                     {v.status === "powiadomiony" && v.notifiedAt && <Countdown since={v.notifiedAt} />}

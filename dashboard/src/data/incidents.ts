@@ -31,7 +31,7 @@ export type Labels = {
   rodzaj_zdarzenia: Label<EventKind>
   zagrozenie_zycia: Label<boolean>
   czas_krytyczny: Label<boolean>
-  poszkodowani: Label<"1" | "2–5" | "6+">
+  poszkodowani: Label<"0" | "1" | "2-5" | "6+"> // jak victims w bazie; "0" = brak poszkodowanych
   bezpieczne_dla_wolontariusza: Label<boolean>
   potrzebne_rece: Label<"mało" | "dużo">
 }
@@ -236,10 +236,10 @@ export const INCIDENTS: Incident[] = [
     },
     reasons: ["zagrożenie życia", "czas krytyczny", "ETA służb 28 min > okno 10 min"],
     gap: { unit: "Karetka", etaMin: 28, windowMin: 10 },
-    skillsRequired: ["pierwsza pomoc"],
+    skillsRequired: ["pierwsza_pomoc"],
     volunteers: [
-      { volunteer: "Anna K.", skills: ["pierwsza pomoc"], distanceKm: 0.6, status: "zgoda" },
-      { volunteer: "Piotr W.", skills: ["pierwsza pomoc", "samochód"], distanceKm: 1.1, status: "odmowa" },
+      { volunteer: "Anna K.", skills: ["pierwsza_pomoc"], distanceKm: 0.6, status: "zgoda" },
+      { volunteer: "Piotr W.", skills: ["pierwsza_pomoc", "samochod"], distanceKm: 1.1, status: "odmowa" },
     ],
     volunteersPaused: false,
     unitsApproved: false,
@@ -263,7 +263,7 @@ export const INCIDENTS: Incident[] = [
     },
     reasons: ["zagrożenie życia", "czas krytyczny", "ETA służb 6 min ≤ okno 10 min"],
     gap: { unit: "Karetka", etaMin: 6, windowMin: 10 },
-    skillsRequired: ["pierwsza pomoc"],
+    skillsRequired: ["pierwsza_pomoc"],
     volunteers: [],
     volunteersPaused: false,
     unitsApproved: false,
@@ -287,10 +287,10 @@ export const INCIDENTS: Incident[] = [
     },
     reasons: ["brak zagrożenia życia", "skutki żywiołu, bezpieczne dla wolontariusza"],
     gap: null,
-    skillsRequired: ["sprzątanie", "noszenie"],
+    skillsRequired: ["sprzatanie", "noszenie"],
     volunteers: [
-      { volunteer: "Marek Z.", skills: ["sprzątanie", "noszenie"], distanceKm: 0.9, status: "zgoda" },
-      { volunteer: "Ola P.", skills: ["sprzątanie"], distanceKm: 1.4, status: "brak_odpowiedzi" },
+      { volunteer: "Marek Z.", skills: ["sprzatanie", "noszenie"], distanceKm: 0.9, status: "zgoda" },
+      { volunteer: "Ola P.", skills: ["sprzatanie"], distanceKm: 1.4, status: "brak_odpowiedzi" },
       { volunteer: "Kuba L.", skills: ["noszenie"], distanceKm: 1.8, status: "zgoda" },
     ],
     volunteersPaused: false,
@@ -318,7 +318,7 @@ export const INCIDENTS: Incident[] = [
     skillsRequired: ["poszukiwania"],
     volunteers: [
       { volunteer: "Ewa M.", skills: ["poszukiwania"], distanceKm: 0.8, status: "w_toku" },
-      { volunteer: "Tomek R.", skills: ["poszukiwania", "samochód"], distanceKm: 1.2, status: "w_toku" },
+      { volunteer: "Tomek R.", skills: ["poszukiwania", "samochod"], distanceKm: 1.2, status: "w_toku" },
       { volunteer: "Kasia B.", skills: ["poszukiwania"], distanceKm: 2.0, status: "zgoda" },
       { volunteer: "Adam N.", skills: ["poszukiwania"], distanceKm: 2.3, status: "powiadomiony" },
       { volunteer: "Zosia D.", skills: ["poszukiwania"], distanceKm: 2.9, status: "odmowa" },
@@ -370,7 +370,7 @@ export const INCIDENTS: Incident[] = [
     reasons: ["pomoc codzienna", "bezpieczne dla wolontariusza"],
     gap: null,
     skillsRequired: ["transport", "opieka"],
-    volunteers: [{ volunteer: "Jan S.", skills: ["transport", "samochód"], distanceKm: 1.6, status: "w_toku" }],
+    volunteers: [{ volunteer: "Jan S.", skills: ["transport", "samochod"], distanceKm: 1.6, status: "w_toku" }],
     volunteersPaused: false,
     unitsApproved: false,
   },
@@ -393,8 +393,8 @@ export const INCIDENTS: Incident[] = [
     },
     reasons: ["brak zagrożenia życia", "skutki żywiołu, bezpieczne dla wolontariusza"],
     gap: null,
-    skillsRequired: ["sprzątanie"],
-    volunteers: [{ volunteer: "Marta G.", skills: ["sprzątanie"], distanceKm: 0.7, status: "zakonczony" }],
+    skillsRequired: ["sprzatanie"],
+    volunteers: [{ volunteer: "Marta G.", skills: ["sprzatanie"], distanceKm: 0.7, status: "zakonczony" }],
     volunteersPaused: false,
     unitsApproved: false,
   },

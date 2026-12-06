@@ -7,9 +7,9 @@ import { CONFIDENCE_REVIEW_THRESHOLD } from "@/data/incidents"
 const POINTS = { zagrozenie_zycia: 5, czas_krytyczny: 2, poszkodowani_2_5: 1, poszkodowani_6_plus: 2, rodzaj_medyczne: 1 }
 const THRESHOLDS: [Priority, number][] = [["P1", 6], ["P2", 4], ["P3", 2], ["P4", 0]]
 export const SKILLS_BY_KIND: Partial<Record<EventKind, string[]>> = {
-  medyczne: ["pierwsza pomoc"],
+  medyczne: ["pierwsza_pomoc"],
   zaginiecie: ["poszukiwania"],
-  skutki_zywiolu: ["sprzątanie", "noszenie"],
+  skutki_zywiolu: ["sprzatanie", "noszenie"],
   pomoc_codzienna: ["opieka", "transport"],
 }
 // Okno krytyczne (wartości robocze): zasłabnięcie 10 min, pozostałe bez okna.
@@ -38,7 +38,7 @@ export function evaluate(l: Labels, units: Unit[]): Evaluation {
   let pts = 0
   if (yes(l.zagrozenie_zycia)) { pts += POINTS.zagrozenie_zycia; reasons.push("zagrożenie życia") }
   if (yes(l.czas_krytyczny)) { pts += POINTS.czas_krytyczny; reasons.push("czas krytyczny") }
-  if (l.poszkodowani.value === "2–5") pts += POINTS.poszkodowani_2_5
+  if (l.poszkodowani.value === "2-5") pts += POINTS.poszkodowani_2_5
   if (l.poszkodowani.value === "6+") pts += POINTS.poszkodowani_6_plus
   if (l.rodzaj_zdarzenia.value === "medyczne") pts += POINTS.rodzaj_medyczne
   let priority = THRESHOLDS.find(([, min]) => pts >= min)![0]

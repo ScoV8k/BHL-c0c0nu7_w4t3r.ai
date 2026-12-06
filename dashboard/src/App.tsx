@@ -16,6 +16,7 @@ import { VolunteerTable } from "@/components/volunteer-table"
 import { tasksByVolunteer } from "@/lib/volunteer-tasks"
 import { useRegistrationScript } from "@/sim/use-registration-simulator"
 import { useVolunteers } from "@/sms/use-volunteers"
+import { skillsText } from "@/data/volunteers"
 import { NewNumberPanel } from "@/components/new-number-panel"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { INCIDENTS, UNIT_TYPE_LABEL, type Incident } from "@/data/incidents"
@@ -124,7 +125,7 @@ export default function App() {
     const q = volunteerQuery.trim().toLocaleLowerCase("pl")
     if (!q) return volunteers
     return volunteers.filter((v) =>
-      [v.name, v.district ?? "", v.skills.join(" ")].join(" ").toLocaleLowerCase("pl").includes(q),
+      [v.name, v.district ?? "", skillsText(v.skills)].join(" ").toLocaleLowerCase("pl").includes(q),
     )
   }, [volunteers, volunteerQuery])
   const selectedVolunteer = volunteers.find((v) => v.id === selectedVolunteerId) ?? null

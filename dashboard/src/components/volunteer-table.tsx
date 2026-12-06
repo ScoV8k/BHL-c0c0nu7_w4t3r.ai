@@ -12,12 +12,11 @@ import { ArrowDownIcon, ArrowUpDownIcon, ArrowUpIcon } from "lucide-react"
 import { LiveDot } from "@/components/live-dot"
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { ASSIGNMENT_LABEL } from "@/data/incidents"
-import { TRUST_LABEL, VOLUNTEER_STATUS_CLASS as STATUS_CLASS, VOLUNTEER_STATUS_LABEL, type Trust, type Volunteer, type VolunteerStatus } from "@/data/volunteers"
+import { TRUST_LABEL, VOLUNTEER_STATUS_CLASS as STATUS_CLASS, VOLUNTEER_STATUS_LABEL, type Volunteer, skillsText, type VolunteerStatus } from "@/data/volunteers"
 import type { VolunteerTask } from "@/lib/volunteer-tasks"
 import { cn } from "@/lib/utils"
 
-const STATUS_ORDER: VolunteerStatus[] = ["aktywny", "oczekuje", "szkic", "nieaktywny"]
-const TRUST_ORDER: Trust[] = ["wysoki", "sredni", "niski"]
+const STATUS_ORDER: VolunteerStatus[] = ["aktywny", "oczekuje", "nieaktywny"]
 
 
 const dash = <span className="text-muted-foreground">—</span>
@@ -79,8 +78,8 @@ export function VolunteerTable({
         cell: ({ row: { original: v } }) =>
           // Tekst w jednej linii (pełna lista w podpowiedzi i w panelu), żeby wiersze miały równą wysokość.
           v.skills.length ? (
-            <span className={cn("block truncate", compact ? "w-44" : "w-60")} title={v.skills.join(", ")}>
-              {v.skills.join(", ")}
+            <span className={cn("block truncate", compact ? "w-44" : "w-60")} title={skillsText(v.skills)}>
+              {skillsText(v.skills)}
             </span>
           ) : dash,
       },
@@ -121,8 +120,8 @@ export function VolunteerTable({
       {
         id: "trust",
         header: "Zaufanie",
-        accessorFn: (v) => TRUST_ORDER.indexOf(v.trust),
-        cell: ({ row: { original: v } }) => <span className="whitespace-nowrap">{TRUST_LABEL[v.trust]}</span>,
+        accessorFn: (v) => -v.trustLevel,
+        cell: ({ row: { original: v } }) => <span className="whitespace-nowrap">{TRUST_LABEL[v.trustLevel]}</span>,
       },
       {
         id: "tasksDone",

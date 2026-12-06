@@ -11,7 +11,7 @@ import {
   type Incident,
   type Unit,
 } from "@/data/incidents"
-import { VOLUNTEER_STATUS_LABEL, type Volunteer } from "@/data/volunteers"
+import { VOLUNTEER_STATUS_LABEL, type Volunteer, skillsText } from "@/data/volunteers"
 
 const WARSAW: [number, number] = [52.2397, 21.0122]
 // Zasięg wyciętego pliku mapy (ten sam bbox co w skrypcie map:extract).
@@ -119,7 +119,7 @@ export function IncidentMap({
               key={`v${v.id}`}
               position={[v.lat!, v.lon!]}
               icon={volunteerIcon(busy, v.status === "oczekuje")}
-              title={`Wolontariusz ${v.name}: ${busy ? "ma zadanie" : VOLUNTEER_STATUS_LABEL[v.status]} · ${v.skills.join(", ")}`}
+              title={`Wolontariusz ${v.name}: ${busy ? "ma zadanie" : VOLUNTEER_STATUS_LABEL[v.status]} · ${skillsText(v.skills)}`}
               keyboard={false}
             />
           )

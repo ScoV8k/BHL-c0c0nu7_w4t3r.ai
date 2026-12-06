@@ -20,7 +20,7 @@ export function useRegistrationScript(sendSms: (volunteerId: number | null, text
   React.useEffect(() => () => timers.current.forEach(clearTimeout), [])
 
   return () => {
-    const id = sendSms(null, SCRIPT[0]) // START z nowego numeru tworzy szkic profilu
+    const id = sendSms(null, SCRIPT[0]) // START z nowego numeru zakłada profil (oczekuje)
     if (id == null) return
     SCRIPT.slice(1).forEach((text, i) => {
       timers.current.push(window.setTimeout(() => sendSms(id, text), (i + 1) * EVERY_MS))

@@ -13,9 +13,9 @@ export const CONSENT =
 export const QUESTIONS: Question[] = [
   {
     text: "1/6 Pierwsza pomoc: A) kurs z certyfikatem w ostatnich 2 latach, B) starszy kurs, C) brak",
-    options: { A: addSkills(["pierwsza pomoc"]), B: addSkills(["pierwsza pomoc"]), C: () => ({}) },
+    options: { A: addSkills(["pierwsza_pomoc"]), B: addSkills(["pierwsza_pomoc"]), C: () => ({}) },
   },
-  { text: "2/6 Masz samochód i prawo jazdy? A) tak, B) nie", options: { A: addSkills(["samochód"]), B: () => ({}) } },
+  { text: "2/6 Masz samochód i prawo jazdy? A) tak, B) nie", options: { A: addSkills(["samochod"]), B: () => ({}) } },
   {
     text: "3/6 Kiedy możesz pomagać? A) w dzień, B) wieczorem, C) w weekendy, D) o każdej porze",
     options: {
@@ -33,7 +33,7 @@ export const QUESTIONS: Question[] = [
     text: "5/6 Czym możesz się zająć? Można kilka liter. A) sprzątanie i noszenie, B) opieka, C) poszukiwania, D) transport",
     multi: true,
     options: {
-      A: addSkills(["sprzątanie", "noszenie"]),
+      A: addSkills(["sprzatanie", "noszenie"]),
       B: addSkills(["opieka"]),
       C: addSkills(["poszukiwania"]),
       D: addSkills(["transport"]),

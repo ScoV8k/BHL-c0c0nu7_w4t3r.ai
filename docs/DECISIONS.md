@@ -44,3 +44,8 @@
 - Czas dojazdu w symulacji: wolna karetka 6 min, wszystkie zajęte 28 min (dokumentacja podaje wzór,
   w demo wystarczają dwie stałe). Na prezentacji mówimy, że to symulacja.
 - Silnik reguł w `dashboard/src/sim/rules.ts` to zastępstwo modułu C na potrzeby demo dashboardu.
+- Nazwy wartości w dashboardzie są takie jak w bazie (`backend/schema.sql`, `claude_database.md`):
+  umiejętności `pierwsza_pomoc`, `sprzatanie`, `samochod`…; poszkodowani `0`/`1`/`2-5`/`6+`;
+  status wolontariusza `oczekuje`/`aktywny`/`nieaktywny` (bez osobnego „szkicu”); zaufanie `trust_level` 1–3.
+  Polskie napisy z ogonkami są tylko w interfejsie (mapy etykiet), nie w danych.
+  Nazwy pól w TypeScript zostają w camelCase (np. `maxKm` ↔ `max_distance_km`) i będą mapowane przy podłączaniu API.

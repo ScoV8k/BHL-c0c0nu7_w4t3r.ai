@@ -7,7 +7,7 @@ import { QUESTIONS } from "@/sms/quiz"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ASSIGNMENT_LABEL } from "@/data/incidents"
-import { TRUST_LABEL, VOLUNTEER_STATUS_CLASS as STATUS_CLASS, VOLUNTEER_STATUS_LABEL, type Volunteer } from "@/data/volunteers"
+import { skillText, TRUST_LABEL, VOLUNTEER_STATUS_CLASS as STATUS_CLASS, VOLUNTEER_STATUS_LABEL, type Volunteer } from "@/data/volunteers"
 import { useFlash } from "@/lib/use-flash"
 import type { VolunteerTask } from "@/lib/volunteer-tasks"
 import { cn } from "@/lib/utils"
@@ -124,7 +124,7 @@ export function VolunteerPanel({
             flashKey={v.skills.join(",")}
             value={v.skills.length ? (
               <span className="flex flex-wrap gap-1 pt-0.5">
-                {v.skills.map((s) => <Badge key={s} variant="outline" className="font-normal">{s}</Badge>)}
+                {v.skills.map((s) => <Badge key={s} variant="outline" className="font-normal">{skillText(s)}</Badge>)}
               </span>
             ) : null}
           />
@@ -136,7 +136,7 @@ export function VolunteerPanel({
             label="Zadanie"
             value={task ? `#${task.incidentId} · ${ASSIGNMENT_LABEL[task.status]}` : v.status === "aktywny" ? "wolny" : null}
           />
-          <Field label="Zaufanie" value={`${TRUST_LABEL[v.trust]} · zadania: ${v.tasksDone}`} />
+          <Field label="Zaufanie" value={`${TRUST_LABEL[v.trustLevel]} · zadania: ${v.tasksDone}`} />
           <Field
             wide
             label="Uwagi"

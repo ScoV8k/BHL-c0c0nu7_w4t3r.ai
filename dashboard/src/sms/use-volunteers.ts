@@ -3,7 +3,7 @@
 import * as React from "react"
 
 import { ASSIGNMENT_LABEL, type AssignmentStatus, type Incident } from "@/data/incidents"
-import { VOLUNTEERS, type Sms, type Volunteer } from "@/data/volunteers"
+import { skillsText, VOLUNTEERS, type Sms, type Volunteer } from "@/data/volunteers"
 import type { LogFn } from "@/lib/audit"
 import { findVolunteer, handleSms, RESPONSE_TIMEOUT_MS } from "@/sms/handle-sms"
 
@@ -56,7 +56,7 @@ export function useVolunteers({
         id,
         name: `Wolontariusz ${suffix}`, // SMS nie podaje imienia; profil ma numer
         phone: `+48 613 *** ${suffix}`,
-        status: "szkic", // register_volunteer: szkic od razu po START
+        status: "oczekuje", // register_volunteer: profil od razu po START
         consent: false,
         skills: [],
         availability: null,
@@ -64,7 +64,7 @@ export function useVolunteers({
         limits: null,
         district: null,
         notes: null,
-        trust: "niski", // nowy z SMS-a: niskie zaufanie (docs/DECISIONS.md)
+        trustLevel: 1, // nowy z SMS-a: niskie zaufanie (docs/DECISIONS.md)
         tasksDone: 0,
         lat: null,
         lon: null,
@@ -108,7 +108,7 @@ export function useVolunteers({
         { volunteer: v.name, skills: v.skills, distanceKm: Math.round(km * 10) / 10, status: "powiadomiony", notifiedAt: stamp() },
       ],
     })
-    log(incident.id, "ai", "Agent", "notify_volunteers", `Propozycja SMS → ${v.name} (${km.toFixed(1)} km, ${v.skills.join(", ")})`)
+    log(incident.id, "ai", "Agent", "notify_volunteers", `Propozycja SMS → ${v.name} (${km.toFixed(1)} km, ${skillsText(v.skills)})`)
     // Brak odpowiedzi w limicie: oznacz i powiadom kolejnego.
     later(RESPONSE_TIMEOUT_MS, () => {
       const now = incidentsRef.current?.find((i) => i.id === incident.id)
