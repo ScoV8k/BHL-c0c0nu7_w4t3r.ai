@@ -72,3 +72,35 @@ def test_dev_mode_without_tokens_keeps_old_behaviour(client):
     inc, uid = _target(client)
     r = client.post(f"/incidents/{inc['id']}/dispatch", json={"unit_ids": [uid], "approved_by": "operator:ala"})
     assert r.status_code == 200
+
+
+# ---- punkt 2: odrzucone akcje zostawiają ślad w audycie
+def test_rejected_dispatch_is_audited(client):
+    inc, uid = _target(client)
+    r = client.post(f"/incidents/{inc['id']}/dispatch", json={"unit_ids": [uid], "actor": "agent"})
+    assert r.status_code == 403
+    entry = client.get("/audit?action=dispatch_units").json()[0]
+    assert entry["result"]["error"] == "ApprovalRequired" and entry["result"]["status"] == 403
+    assert entry["actor"] == "agent" and entry["args"]["body"]["unit_ids"] == [uid] and entry["reason"] == "odrzucone"
+
+
+def test_conflict_and_not_found_are_audited(client):
+    inc = client.get("/incidents").json()[0]
+    body = {"pole": "units_needed", "wartosc": 1, "zrodlo": "ai", "wersja": inc["version"] + 5}
+    assert client.patch(f"/incidents/{inc['id']}", json=body).status_code == 409
+    assert client.post("/incidents/9999/close", json={"approved_by": "x"}).status_code == 404
+    errs = [(e["action"], e["result"]["error"]) for e in client.get("/audit?limit=5").json() if e["result"] and "error" in e["result"]]
+    assert ("update_incident_field", "Conflict") in errs and ("close_incident", "NotFound") in errs
+
+
+def test_audit_failure_never_breaks_response(client, monkeypatch):
+    from backend.app import repo
+    monkeypatch.setattr(repo, "audit", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
+    inc, uid = _target(client)
+    assert client.post(f"/incidents/{inc['id']}/dispatch", json={"unit_ids": [uid]}).status_code == 403
+
+
+def test_successful_calls_are_not_marked_rejected(client):
+    inc, uid = _target(client)
+    assert client.post(f"/incidents/{inc['id']}/dispatch", json={"unit_ids": [uid], "approved_by": "ala"}).status_code == 200
+    assert all(e["reason"] != "odrzucone" for e in client.get("/audit?action=dispatch_units").json())

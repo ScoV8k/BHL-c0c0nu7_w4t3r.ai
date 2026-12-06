@@ -2,15 +2,73 @@
 Start: uvicorn backend.app.main:app --reload     (dokumentacja interaktywna: /docs)
 Cała logika i reguły są w repo.py; tu tylko walidacja wejścia i mapowanie błędów na HTTP:
   NotFound -> 404, RuleViolation -> 422, ApprovalRequired -> 403, Conflict (wersja) -> 409."""
-import asyncio
+import asyncio, json, sys
 from typing import Any, Optional
 from fastapi import Depends, FastAPI, WebSocket, WebSocketDisconnect, Request
 from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field
 from . import auth, db, repo
 from .auth import Principal
 
+# Błędy domenowe -> kod HTTP. ApprovalRequired przed RuleViolation (podklasa).
+ERROR_STATUS = [(repo.NotFound, 404), (repo.ApprovalRequired, 403), (repo.RuleViolation, 422), (repo.Conflict, 409)]
+# nazwa funkcji endpointu -> nazwa operacji w audycie (jak w repo)
+AUDIT_ACTION = {"patch_incident": "update_incident_field", "dispatch": "dispatch_units", "close": "close_incident",
+                "cancel": "cancel_incident", "patch_unit": "edit_dispatch", "evaluate": "evaluate_incident",
+                "pause": "set_volunteers_paused", "notify": "notify_volunteers", "ingest": "ingest_transcript",
+                "patch_volunteer": "update_volunteer_profile", "consent": "record_consent",
+                "activate": "activate_volunteer", "start": "start_assignment", "sms_inbound": "handle_sms"}
+MAX_ARG_CHARS = 500
+
+
+def _status_for(e):
+    return next((code for cls, code in ERROR_STATUS if isinstance(e, cls)), None)
+
+
+def _short(o):
+    return {k: (v if len(json.dumps(v, default=str)) <= MAX_ARG_CHARS else str(v)[:MAX_ARG_CHARS] + "...")
+            for k, v in o.items()} if isinstance(o, dict) else o
+
+
+async def _audit_failure(request: Request, e: Exception, status: int):
+    """Odrzucona akcja zostawia ślad w audycie. Osobne połączenie, bo transakcja żądania poszła na rollback.
+    Sam zapis nie może rzucić błędu (loguje na stderr)."""
+    try:
+        try:
+            body = _short(json.loads(await request.body() or b"{}"))
+        except Exception:
+            body = None
+        p = auth.resolve(request.headers)
+        who = p.actor((body or {}).get("actor") or (body or {}).get("author") or "unknown")
+        route = request.scope.get("route")
+        action = AUDIT_ACTION.get(route.name, route.name) if route else request.url.path
+        args = {"path": request.url.path, "method": request.method, "body": body}
+        result = {"error": type(e).__name__, "detail": str(e), "status": status}
+        with db.conn() as c:
+            repo.audit(c, who, action, args, result, "odrzucone")
+    except Exception as ex:                                  # noqa: BLE001 - audyt nie może wywrócić odpowiedzi
+        print(f"audyt odrzuconej akcji nie powiódł się: {ex!r}", file=sys.stderr)
+
+
+class AuditedRoute(APIRoute):
+    """Przechwytuje błędy domenowe, zapisuje je w audycie i puszcza dalej do handlerów poniżej."""
+    def get_route_handler(self):
+        original = super().get_route_handler()
+
+        async def handler(request: Request):
+            try:
+                return await original(request)
+            except Exception as e:                           # noqa: BLE001
+                status = _status_for(e)
+                if status is not None:
+                    await _audit_failure(request, e, status)
+                raise
+        return handler
+
+
 app = FastAPI(title="c0c0nu7_w4t3r.ai")
+app.router.route_class = AuditedRoute
 db.init()
 
 
@@ -20,10 +78,8 @@ def _err(status):
     return handler
 
 
-app.add_exception_handler(repo.NotFound, _err(404))
-app.add_exception_handler(repo.ApprovalRequired, _err(403))   # przed RuleViolation (podklasa)
-app.add_exception_handler(repo.RuleViolation, _err(422))
-app.add_exception_handler(repo.Conflict, _err(409))
+for _cls, _code in ERROR_STATUS:
+    app.add_exception_handler(_cls, _err(_code))
 
 
 # ---- modele wejścia
