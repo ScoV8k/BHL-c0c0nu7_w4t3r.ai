@@ -9,7 +9,7 @@ import {
 } from "@tanstack/react-table"
 import { ArrowDownIcon, ArrowUpDownIcon, ArrowUpIcon } from "lucide-react"
 
-import type { IncidentPatch } from "@/components/incident-details"
+import type { IncidentPatch } from "@/lib/overrides"
 import { PriorityBadge } from "@/components/priority-badge"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"

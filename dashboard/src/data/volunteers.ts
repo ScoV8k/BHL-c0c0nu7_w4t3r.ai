@@ -55,6 +55,8 @@ const SEED: Seed[] = [
   ["Zosia D.", "+48 610 *** 489", ["poszukiwania"], "w dzień", 3, "astma", "Bemowo", "niski", 0, 52.2541, 20.9124],
   ["Jan S.", "+48 611 *** 667", ["transport", "samochód"], "o każdej porze", 10, "brak", "Targówek", "sredni", 5, 52.2905, 21.0498],
   ["Marta G.", "+48 612 *** 250", ["sprzątanie"], "w dzień", 3, "brak", "Mokotów", "sredni", 6, 52.1954, 21.0237],
+  // drugi kandydat do sceny A (po odmowie Marty G.)
+  ["Bartek S.", "+48 612 *** 091", ["sprzątanie", "noszenie"], "o każdej porze", 10, "brak", "Mokotów", "sredni", 2, 52.2251, 21.0302],
 ]
 
 export const VOLUNTEERS: Volunteer[] = SEED.map(

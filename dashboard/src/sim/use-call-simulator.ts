@@ -2,7 +2,8 @@
 // (fragment → po chwili ocena). Po podłączeniu /ws te same zmiany przyjdą z serwera.
 import * as React from "react"
 
-import type { Field, Incident, Priority, Unit } from "@/data/incidents"
+import { SCENARIO_LABEL, type Field, type Incident, type Priority, type Unit } from "@/data/incidents"
+import type { LogFn } from "@/lib/audit"
 import { evaluate } from "@/sim/rules"
 import { SCENES, type Scene } from "@/sim/scenes"
 
@@ -18,11 +19,13 @@ export function useCallSimulator({
   firstId,
   onStart,
   onEnd,
+  log,
 }: {
   units: Unit[]
   firstId: number
   onStart: (id: number) => void
   onEnd: (id: number) => void // koniec rozmowy: tu startuje dobór wolontariusza (notify_volunteers)
+  log: LogFn
 }) {
   const [calls, setCalls] = React.useState<Incident[]>([])
   const unitsRef = React.useRef(units)
@@ -71,6 +74,7 @@ export function useCallSimulator({
     }
     setCalls((prev) => [incident, ...prev])
     onStart(id)
+    log(id, "ai", "Agent", "create_incident", "Nowa rozmowa 112, zgłoszenie utworzone (status Nowe)")
 
     scene.steps.forEach((step, n) => {
       const t = 800 + n * CHUNK_EVERY_MS
@@ -83,9 +87,12 @@ export function useCallSimulator({
         })),
       )
       // 2. Ocena po fragmencie: etykiety przeliczane przy każdym fragmencie, potem reguły.
-      later(t + EVAL_DELAY_MS, () =>
+      later(t + EVAL_DELAY_MS, () => {
+        const e = evaluate(step.labels, unitsRef.current)
+        if (step.location) log(id, "ai", "Agent", "geocode", step.location.address)
+        log(id, "ai", "Agent", "classify_labels", `Etykiety po fragmencie ${n + 1} (basal-omni)`)
+        log(id, "system", "Reguły", "evaluate", `${e.priority} · ${e.scenario}. ${SCENARIO_LABEL[e.scenario]}${e.gap?.windowMin != null && e.gap.etaMin > e.gap.windowMin ? ` · luka ${e.gap.etaMin - e.gap.windowMin} min` : ""}`)
         update(id, (i) => {
-          const e = evaluate(step.labels, unitsRef.current)
           return {
             ...i,
             summary: step.summary,
@@ -100,13 +107,16 @@ export function useCallSimulator({
             gap: e.gap,
             skillsRequired: e.skillsRequired,
           }
-        }),
-      )
+        })
+      })
     })
 
     // 3. Koniec rozmowy: zgłoszenie OCENIONE; scenariusze z wolontariuszami startują automatycznie.
     const end = 800 + scene.steps.length * CHUNK_EVERY_MS
-    later(end, () => update(id, (i) => ({ ...i, callActive: false, status: "ocenione" })))
+    later(end, () => {
+      update(id, (i) => ({ ...i, callActive: false, status: "ocenione" }))
+      log(id, "system", "System", "call_end", "Rozmowa zakończona → Ocenione")
+    })
     later(end + 600, () => onEnd(id))
   }
 

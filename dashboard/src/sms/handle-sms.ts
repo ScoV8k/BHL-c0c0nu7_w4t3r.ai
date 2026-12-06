@@ -13,6 +13,8 @@ export type SmsResult = {
 }
 
 const ACTIVE: AssignmentStatus[] = ["powiadomiony", "zgoda", "w_toku"]
+// Word: brak odpowiedzi w 3 min → kolejny kandydat.
+export const RESPONSE_TIMEOUT_MS = 3 * 60_000
 const HELP = "Komendy: TAK (przyjmuję zadanie), NIE (odmawiam), KONIEC (zadanie wykonane), PROBLEM (sytuacja gorsza niż opisana), STOP (rezygnacja z kontaktu)."
 const isFinished = (i: Incident) => i.status === "zakonczone" || i.status === "anulowane"
 
@@ -152,6 +154,8 @@ export function findVolunteer(i: Incident, volunteers: Volunteer[], incidents: I
     .filter((v) => v.status === "aktywny" && v.lat != null && v.lon != null)
     .filter((v) => i.skillsRequired.length === 0 || i.skillsRequired.some((s) => v.skills.includes(s)))
     .filter((v) => !activeTask(v.name, incidents))
+    // kto już dostał propozycję przy tym zgłoszeniu (odmówił, nie odpisał), nie dostaje jej drugi raz
+    .filter((v) => !i.volunteers.some((a) => a.volunteer === v.name))
     // Bezpieczeństwo: ograniczenie z quizu wyklucza zadania z noszeniem.
     .filter((v) => !(v.limits === "nie może dźwigać" && i.skillsRequired.includes("noszenie")))
     .map((v) => ({ v, km: distanceKm(i.lat, i.lon, v.lat!, v.lon!) }))

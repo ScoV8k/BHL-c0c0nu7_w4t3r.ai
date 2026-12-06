@@ -1,6 +1,6 @@
 import { XIcon } from "lucide-react"
 
-import { IncidentDetails, type IncidentPatch } from "@/components/incident-details"
+import { IncidentDetails, type DetailsActions } from "@/components/incident-details"
 import { PriorityBadge } from "@/components/priority-badge"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -12,11 +12,10 @@ import { cn } from "@/lib/utils"
 // Panel z prawej: pełne szczegóły jednego zgłoszenia (to, co wcześniej było w rozwiniętej karcie).
 export function IncidentPanel({
   incident,
-  onChange,
   onClose,
-}: {
+  ...actions
+}: DetailsActions & {
   incident: Incident
-  onChange: (patch: IncidentPatch) => void
   onClose: () => void
 }) {
   const priorityFlash = useFlash(incident.priority.value)
@@ -60,7 +59,7 @@ export function IncidentPanel({
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
         {/* key: przy zmianie zgłoszenia formularz anulowania zaczyna od zera */}
-        <IncidentDetails key={incident.id} incident={incident} onChange={onChange} />
+        <IncidentDetails key={incident.id} incident={incident} {...actions} />
       </div>
     </div>
   )

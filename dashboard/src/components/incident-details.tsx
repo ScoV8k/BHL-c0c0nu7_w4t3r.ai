@@ -6,6 +6,7 @@ import {
   CircleCheckIcon,
   PauseIcon,
   PlayIcon,
+  SendIcon,
   SirenIcon,
   UserIcon,
 } from "lucide-react"
@@ -37,13 +38,30 @@ import {
   type Labels,
   type Priority,
   type Scenario,
+  type Unit,
+  UNIT_STATUS_LABEL,
+  UNIT_TYPE_LABEL,
 } from "@/data/incidents"
+import { AUDIT_ACTOR_LABEL, labelText, type AuditEntry } from "@/lib/audit"
+import type { IncidentPatch } from "@/lib/overrides"
+import { RESPONSE_TIMEOUT_MS } from "@/sms/handle-sms"
+import type { UnitPick } from "@/sim/use-fleet"
 import { LiveDot } from "@/components/live-dot"
 import { byOperator } from "@/lib/fields"
 import { useFlash } from "@/lib/use-flash"
 import { cn } from "@/lib/utils"
 
-export type IncidentPatch = Partial<Incident>
+export type { IncidentPatch }
+
+// Wszystko, co panel zgłoszenia może zrobić (przekazywane z App).
+export type DetailsActions = {
+  onChange: (patch: IncidentPatch) => void
+  units: Unit[] // jednostki przypisane do zgłoszenia
+  suggestion: UnitPick[] // propozycja wysyłki (najbliższe wolne)
+  onDispatch: () => void
+  audit: AuditEntry[]
+  onNotifyNext: () => void
+}
 
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
@@ -97,37 +115,131 @@ function LiveTranscript({ incident }: { incident: Incident }) {
   )
 }
 
-function LabelRow({ k, label }: { k: keyof Labels; label: Labels[keyof Labels] }) {
+// Możliwe wartości każdej etykiety (do poprawki przez operatora).
+const LABEL_OPTIONS: { [K in keyof Labels]: Labels[K]["value"][] } = {
+  rodzaj_zdarzenia: Object.keys(KIND_LABEL) as EventKind[],
+  zagrozenie_zycia: [true, false],
+  czas_krytyczny: [true, false],
+  poszkodowani: ["1", "2–5", "6+"],
+  bezpieczne_dla_wolontariusza: [true, false],
+  potrzebne_rece: ["mało", "dużo"],
+}
+const decode = (s: string) => (s === "true" ? true : s === "false" ? false : s)
+
+// Etykieta z pewnością. Wartość to lista rozwijana: operator może ją poprawić, reguły liczą się od nowa.
+function LabelRow({
+  k,
+  label,
+  disabled,
+  onFix,
+}: {
+  k: keyof Labels
+  label: Labels[keyof Labels]
+  disabled: boolean
+  onFix: (value: unknown) => void
+}) {
   const pct = Math.round(label.confidence * 100)
-  const review = label.confidence < CONFIDENCE_REVIEW_THRESHOLD
+  const review = !label.operator && label.confidence < CONFIDENCE_REVIEW_THRESHOLD
   const flash = useFlash(`${String(label.value)}|${pct}`)
   return (
-    <div className={cn("-mx-1 flex flex-col gap-1 px-1", flash && "value-flash")}>
+    <div className={cn("-mx-1 flex flex-col gap-0.5 px-1", flash && "value-flash")}>
       <div className="flex items-center justify-between gap-2 text-sm">
         <span className="text-muted-foreground">{LABEL_AXIS[k]}</span>
-        <span className="flex items-center gap-2">
+        <span className="flex items-center gap-1.5">
           {review && (
             <span className="inline-flex items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900 dark:bg-amber-950 dark:text-amber-200">
               <AlertTriangleIcon className="size-3" aria-hidden="true" /> do sprawdzenia
             </span>
           )}
-          <b>{labelValue(k, label.value)}</b>
-          <span className="w-9 text-right text-xs text-muted-foreground tabular-nums">{pct}%</span>
+          <Select value={String(label.value)} disabled={disabled} onValueChange={(v) => onFix(decode(v))}>
+            <SelectTrigger
+              size="sm"
+              aria-label={`Popraw: ${LABEL_AXIS[k]}`}
+              title="Popraw etykietę"
+              className="h-6 border-transparent px-1.5 font-bold shadow-none hover:border-input"
+            >
+              <SelectValue>{labelText(k, label.value)}</SelectValue>
+            </SelectTrigger>
+            <SelectContent align="end">
+              {(LABEL_OPTIONS[k] as unknown[]).map((o) => (
+                <SelectItem key={String(o)} value={String(o)}>
+                  {labelText(k, o)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {label.operator ? (
+            <span
+              className="inline-flex w-9 justify-end text-blue-700 dark:text-blue-300"
+              title={`Poprawione przez operatora ${label.at ?? ""}`}
+            >
+              <UserIcon className="size-3.5" aria-label="Operator" />
+            </span>
+          ) : (
+            <span className="w-9 text-right text-xs text-muted-foreground tabular-nums">{pct}%</span>
+          )}
         </span>
       </div>
       <Progress
-        value={pct}
+        value={label.operator ? 100 : pct}
         aria-label={`${LABEL_AXIS[k]}: pewność ${pct}%`}
-        className={cn("h-1", review && "[&>*]:bg-amber-500")}
+        className={cn("h-1", review && "[&>*]:bg-amber-500", label.operator && "[&>*]:bg-blue-600")}
       />
     </div>
   )
 }
 
-function labelValue(key: keyof Labels, value: unknown) {
-  if (key === "rodzaj_zdarzenia") return KIND_LABEL[value as EventKind]
-  if (typeof value === "boolean") return value ? "tak" : "nie"
-  return String(value)
+// Odliczanie limitu na odpowiedź wolontariusza (Word: 3 min, potem kolejny kandydat).
+function Countdown({ since }: { since: number }) {
+  const [now, setNow] = React.useState(() => Date.now())
+  React.useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(t)
+  }, [])
+  const left = Math.max(0, Math.ceil((since + RESPONSE_TIMEOUT_MS - now) / 1000))
+  return (
+    <span className="text-xs text-muted-foreground tabular-nums" title="Czas na odpowiedź; potem kolejny kandydat">
+      {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}
+    </span>
+  )
+}
+
+function AuditLog({ entries }: { entries: AuditEntry[] }) {
+  return (
+    <details open className="text-sm">
+      <summary className="cursor-pointer text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+        Dziennik audytowy ({entries.length})
+      </summary>
+      {entries.length === 0 ? (
+        <p className="mt-2 text-muted-foreground">Brak wpisów od uruchomienia (dane przykładowe).</p>
+      ) : (
+        <ol className="mt-2 flex flex-col divide-y rounded-md border">
+          {[...entries].reverse().map((e, i) => (
+            <li key={i} className="grid grid-cols-[56px_1fr] gap-x-2 px-3 py-1.5">
+              <span className="pt-px text-xs text-muted-foreground tabular-nums">{e.at}</span>
+              <span className="flex min-w-0 flex-col">
+                <span className="flex items-center gap-1.5 text-xs">
+                  <span
+                    className={cn(
+                      "font-medium",
+                      e.actor === "operator" && "text-blue-700 dark:text-blue-300",
+                      e.actor === "wolontariusz" && "text-teal-700 dark:text-teal-300",
+                    )}
+                  >
+                    {e.actor === "wolontariusz" || AUDIT_ACTOR_LABEL[e.actor] === e.who
+                      ? e.who
+                      : `${AUDIT_ACTOR_LABEL[e.actor]} · ${e.who}`}
+                  </span>
+                  <code className="rounded bg-muted px-1 text-[10px]">{e.tool}</code>
+                </span>
+                <span className="break-words">{e.text}</span>
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </details>
+  )
 }
 
 function GapBox({ incident }: { incident: Incident }) {
@@ -166,10 +278,12 @@ function GapBox({ incident }: { incident: Incident }) {
 export function IncidentDetails({
   incident,
   onChange,
-}: {
-  incident: Incident
-  onChange: (patch: IncidentPatch) => void
-}) {
+  units,
+  suggestion,
+  onDispatch,
+  audit,
+  onNotifyNext,
+}: DetailsActions & { incident: Incident }) {
   const [cancelling, setCancelling] = React.useState(false)
   const [reason, setReason] = React.useState("")
   const scenario = incident.scenario.value
@@ -225,9 +339,26 @@ export function IncidentDetails({
       </section>
 
       <section className="flex flex-col gap-2">
-        <SectionLabel>Etykiety (basal-omni)</SectionLabel>
+        <div className="flex items-baseline justify-between gap-2">
+          <SectionLabel>Etykiety (basal-omni)</SectionLabel>
+          <span className="text-[10px] text-muted-foreground">
+            {incident.callActive ? "poprawki po rozmowie" : "kliknij wartość, by poprawić"}
+          </span>
+        </div>
         {(Object.keys(LABEL_AXIS) as (keyof Labels)[]).map((key) => (
-          <LabelRow key={key} k={key} label={incident.labels[key]} />
+          <LabelRow
+            key={key}
+            k={key}
+            label={incident.labels[key]}
+            disabled={finished || !!incident.callActive}
+            onFix={(value) =>
+              onChange({
+                labels: {
+                  [key]: { value, confidence: 1, operator: true, at: new Date().toTimeString().slice(0, 5) },
+                } as Partial<Labels>,
+              })
+            }
+          />
         ))}
         {incident.skillsRequired.length > 0 && (
           <p className="pt-1 text-sm">
@@ -323,8 +454,13 @@ export function IncidentDetails({
               </Badge>
             )}
           </div>
+          {incident.noCandidates && (
+            <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+              Brak wolnego wolontariusza w zasięgu. Decyzja należy do operatora.
+            </p>
+          )}
           {incident.volunteers.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Szukanie kandydatów…</p>
+            !incident.noCandidates && <p className="text-sm text-muted-foreground">Szukanie kandydatów…</p>
           ) : (
             <ul className="flex flex-col divide-y rounded-md border text-sm">
               {incident.volunteers.map((v) => (
@@ -333,12 +469,54 @@ export function IncidentDetails({
                     <span className="font-medium">{v.volunteer}</span>
                     <span className="text-muted-foreground"> · {v.skills.join(", ")} · {v.distanceKm} km</span>
                   </span>
-                  <Badge variant="secondary" className="shrink-0">
-                    {ASSIGNMENT_LABEL[v.status]}
-                  </Badge>
+                  <span className="flex shrink-0 items-center gap-1.5">
+                    {v.status === "powiadomiony" && v.notifiedAt && <Countdown since={v.notifiedAt} />}
+                    <Badge
+                      variant="secondary"
+                      className={cn((v.status === "odmowa" || v.status === "brak_odpowiedzi") && "text-muted-foreground line-through")}
+                    >
+                      {ASSIGNMENT_LABEL[v.status]}
+                    </Badge>
+                  </span>
                 </li>
               ))}
             </ul>
+          )}
+        </section>
+      )}
+
+      {(usesServices(scenario) || units.length > 0) && (
+        <section className="flex flex-col gap-2">
+          <SectionLabel>Jednostki</SectionLabel>
+          {units.length > 0 ? (
+            <ul className="flex flex-col divide-y rounded-md border text-sm">
+              {units.map((u) => (
+                <li key={u.id} className="flex items-center justify-between gap-2 px-3 py-1.5">
+                  <span>
+                    <b>{u.id}</b> <span className="text-muted-foreground">· {UNIT_TYPE_LABEL[u.type]}</span>
+                  </span>
+                  <Badge variant="secondary">{UNIT_STATUS_LABEL[u.status]}</Badge>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            !finished && (
+              <p className="text-sm text-muted-foreground">
+                Propozycja:{" "}
+                {suggestion.map((p, n) => (
+                  <span key={p.type}>
+                    {n > 0 && ", "}
+                    {p.unit ? (
+                      <b className="text-foreground">
+                        {p.unit.id} ({UNIT_TYPE_LABEL[p.type].toLowerCase()}, {p.km} km)
+                      </b>
+                    ) : (
+                      <b className="text-red-700 dark:text-red-400">brak wolnej: {UNIT_TYPE_LABEL[p.type].toLowerCase()}</b>
+                    )}
+                  </span>
+                ))}
+              </p>
+            )
           )}
         </section>
       )}
@@ -350,14 +528,22 @@ export function IncidentDetails({
             {usesServices(scenario) && !incident.unitsApproved && (
               <Button
                 className="flex-1"
-                onClick={() => onChange({ unitsApproved: true, status: "przydzielone" })}
+                disabled={!suggestion.some((p) => p.unit)}
+                onClick={onDispatch}
+                title="Akcja wymaga zgody operatora: jednostki zmienią stan na W drodze"
               >
-                <SirenIcon /> Zatwierdź wysłanie jednostek
+                <SirenIcon /> Zatwierdź wysłanie{" "}
+                {suggestion.filter((p) => p.unit).map((p) => p.unit!.id).join(", ") || "(brak wolnych)"}
               </Button>
             )}
             {usesServices(scenario) && incident.unitsApproved && (
               <Button variant="outline" className="flex-1" onClick={() => onChange({ status: "zakonczone" })}>
                 <CircleCheckIcon /> Zamknij zgłoszenie
+              </Button>
+            )}
+            {usesVolunteers(scenario) && !incident.volunteersPaused && !incident.callActive && (
+              <Button variant="outline" className="flex-1" onClick={onNotifyNext}>
+                <SendIcon /> Powiadom kolejnego
               </Button>
             )}
             {usesVolunteers(scenario) && (
@@ -421,6 +607,8 @@ export function IncidentDetails({
           Anulowane. Powód: <b>{incident.cancelReason}</b>
         </p>
       )}
+
+      <AuditLog entries={audit} />
     </div>
   )
 }

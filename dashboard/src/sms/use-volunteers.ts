@@ -2,19 +2,23 @@
 // Docelowo: POST /sms/inbound do backendu, a zmiany wracają przez /ws.
 import * as React from "react"
 
-import type { Incident } from "@/data/incidents"
+import { ASSIGNMENT_LABEL, type Incident } from "@/data/incidents"
 import { VOLUNTEERS, type Sms, type Volunteer } from "@/data/volunteers"
-import { findVolunteer, handleSms } from "@/sms/handle-sms"
+import type { LogFn } from "@/lib/audit"
+import { findVolunteer, handleSms, RESPONSE_TIMEOUT_MS } from "@/sms/handle-sms"
 
 const REPLY_DELAY_MS = 700 // system odpowiada chwilę po SMS-ie
 const time = () => new Date().toTimeString().slice(0, 8)
+const stamp = () => Date.now()
 
 export function useVolunteers({
   incidentsRef,
   updateIncident,
+  log,
 }: {
   incidentsRef: React.RefObject<Incident[]>
   updateIncident: (id: number, patch: Partial<Incident>) => void
+  log: LogFn
 }) {
   const [volunteers, setVolunteers] = React.useState<Volunteer[]>(VOLUNTEERS)
   // Ref aktualizowany od razu przy zmianie, żeby kolejne SMS-y (np. ze skryptu) widziały świeży stan.
@@ -29,6 +33,7 @@ export function useVolunteers({
   }
   const append = (id: number, msg: Sms, patch: Partial<Volunteer> = {}) =>
     commit((prev) => prev.map((v) => (v.id === id ? { ...v, ...patch, sms: [...v.sms, msg] } : v)))
+  const later = (ms: number, fn: () => void) => timers.current.push(window.setTimeout(fn, ms))
   const replyLater = (id: number, texts: string[]) =>
     texts.forEach((text, k) =>
       timers.current.push(
@@ -69,7 +74,14 @@ export function useVolunteers({
     } else if (id != null) {
       append(id, incoming, res.volunteer)
     }
-    res.incidents?.forEach(({ id: incidentId, patch }) => updateIncident(incidentId, patch))
+    res.incidents?.forEach(({ id: incidentId, patch }) => {
+      updateIncident(incidentId, patch)
+      const mine = patch.volunteers?.find((a) => a.volunteer === v!.name)
+      const effect = patch.status === "zakonczone" ? "zgłoszenie zamknięte" : patch.problem ? "zgłoszenie wraca do operatora" : mine ? ASSIGNMENT_LABEL[mine.status].toLowerCase() : ""
+      log(incidentId, "wolontariusz", v!.name, "handle_sms_reply", `SMS „${text.trim()}” → ${effect}`)
+      // NIE → od razu kolejny kandydat (po chwili, gdy stan zgłoszenia się odświeży)
+      if (mine?.status === "odmowa") later(1200, () => notify(incidentId))
+    })
     if (id != null) replyLater(id, res.replies)
     return { id, replies: res.replies }
   }
@@ -78,14 +90,33 @@ export function useVolunteers({
   const notify = (incidentId: number) => {
     const incident = incidentsRef.current?.find((i) => i.id === incidentId)
     if (!incident || incident.scenario.value === 4 || incident.volunteersPaused) return
+    if (incident.status === "zakonczone" || incident.status === "anulowane") return
     const hit = findVolunteer(incident, ref.current, incidentsRef.current ?? [])
-    if (!hit) return
+    if (!hit) {
+      updateIncident(incident.id, { noCandidates: true })
+      log(incident.id, "ai", "Agent", "notify_volunteers", "Brak wolnego wolontariusza w zasięgu → decyzja operatora")
+      return
+    }
     const { v, km } = hit
     updateIncident(incident.id, {
+      noCandidates: false,
       volunteers: [
         ...incident.volunteers,
-        { volunteer: v.name, skills: v.skills, distanceKm: Math.round(km * 10) / 10, status: "powiadomiony" },
+        { volunteer: v.name, skills: v.skills, distanceKm: Math.round(km * 10) / 10, status: "powiadomiony", notifiedAt: stamp() },
       ],
+    })
+    log(incident.id, "ai", "Agent", "notify_volunteers", `Propozycja SMS → ${v.name} (${km.toFixed(1)} km, ${v.skills.join(", ")})`)
+    // Brak odpowiedzi w limicie: oznacz i powiadom kolejnego.
+    later(RESPONSE_TIMEOUT_MS, () => {
+      const now = incidentsRef.current?.find((i) => i.id === incident.id)
+      const a = now?.volunteers.find((x) => x.volunteer === v.name)
+      if (!now || a?.status !== "powiadomiony") return
+      updateIncident(now.id, {
+        volunteers: now.volunteers.map((x) => (x.volunteer === v.name ? { ...x, status: "brak_odpowiedzi" } : x)),
+      })
+      append(v.id, { from: "system", text: `Minął czas na odpowiedź, zadanie #${now.id} przekazaliśmy dalej.`, at: time() })
+      log(now.id, "system", "System", "assignment_timeout", `${v.name}: brak odpowiedzi w 3 min → kolejny kandydat`)
+      later(1200, () => notify(now.id))
     })
     append(v.id, {
       from: "system",

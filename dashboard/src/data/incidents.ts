@@ -25,7 +25,8 @@ export type EventKind =
 export type FieldSource = "ai" | "operator"
 export type Field<T> = { value: T; source: FieldSource; at: string; author: string }
 
-type Label<T> = { value: T; confidence: number }
+// operator: wartość poprawiona przez operatora (pewność 1, reguły liczą się od nowa).
+type Label<T> = { value: T; confidence: number; operator?: boolean; at?: string }
 export type Labels = {
   rodzaj_zdarzenia: Label<EventKind>
   zagrozenie_zycia: Label<boolean>
@@ -53,6 +54,7 @@ export type Assignment = {
   skills: string[]
   distanceKm: number
   status: AssignmentStatus
+  notifiedAt?: number // kiedy wysłano SMS z propozycją (limit czasu na odpowiedź)
 }
 
 export type Incident = {
@@ -81,6 +83,7 @@ export type Incident = {
   transcriptAt?: string[] // godzina każdego fragmentu (transcript_chunks.czas)
   located?: boolean // false = adres jeszcze nieustalony (bez pinezki na mapie)
   problem?: string // SMS PROBLEM od wolontariusza: zgłoszenie wraca do kolejki operatora
+  noCandidates?: boolean // nikt wolny w zasięgu: decyzja operatora
 }
 
 export type UnitType = "karetka" | "straz" | "policja"
