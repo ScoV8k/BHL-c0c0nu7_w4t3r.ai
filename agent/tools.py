@@ -1,17 +1,17 @@
-"""Agent tools: schema, validation and (for now) mocked handlers.
+"""Agent tools: schema, validation and handlers that call the backend API (agent/api.py).
 
 Two tool sets from the architecture doc ("Narzędzia agenta"), chosen by the event channel,
-so a volunteer never reaches dispatcher tools. Every handler marked MOCK returns canned data
-in the backend's vocabulary (claude_database.md) and must later call the named API endpoint.
-classify_report is real: it calls the basal-omni classifier.
-
-Labels use basal's English keys (basal.classify.QUESTIONS). The DB uses Polish keys, so the
-real API-backed tools will need a mapping.
+so a volunteer never reaches dispatcher tools. Handlers only call narrow, validated API endpoints:
+the backend enforces the rules (operator fields, versions, scenario gates, human approval) and
+writes the audit log. Results are trimmed to what a small model needs.
+classify_report calls the basal-omni classifier directly (it does not write anything).
 """
 from dataclasses import dataclass
 from typing import Callable
 
 from basal import classify as basal
+
+from . import api
 
 LABEL_AXES = list(basal.QUESTIONS)  # event_type, life_danger, ... (single source of truth)
 
@@ -67,188 +67,261 @@ def _label(value, conf: float) -> dict:
     return {"value": value, "confidence": conf, "probabilities": {}}
 
 
-# ---------- mock data (backend vocabulary, English basal labels) ----------
-
-MOCK_INCIDENTS = {
-    14: {"id": 14, "status": "ocenione", "source": "call",
-         "summary": "Mężczyzna ok. 60 lat zasłabł na ul. Długiej 12, nie reaguje.",
-         "address": "Długa 12", "victims": "1",
-         "fields": {"priority": {"value": "P1", "source": "ai"}, "kind": {"value": "medyczne", "source": "ai"},
-                    "scenario": {"value": 2, "source": "ai"}, "units_needed": {"value": 1, "source": "ai"}},
-         "labels": {"event_type": _label("medical", 0.99), "life_danger": _label(True, 1.0),
-                    "critical_time": _label(True, 0.94), "injured_people": _label("1", 0.99),
-                    "safe_for_volunteers": _label(True, 0.98), "hands_demand": _label("low", 0.99)},
-         "evaluation": {"reasons": ["life_danger", "critical_time", "ETA sluzb 28 min > okno 10 min"],
-                        "gap": {"unit": "karetka", "eta_min": 28, "window_min": 10},
-                        "skills_required": ["pierwsza_pomoc"]},
-         "version": 3},
-    15: {"id": 15, "status": "ocenione", "source": "sms",
-         "summary": "Zalana piwnica po ulewie, nikt nie jest ranny, potrzebna pomoc przy wynoszeniu rzeczy.",
-         "address": "Wał Miedzeszyński 45", "victims": "0",
-         "fields": {"priority": {"value": "P4", "source": "ai"}, "kind": {"value": "skutki_zywiolu", "source": "ai"},
-                    "scenario": {"value": 1, "source": "ai"}, "units_needed": {"value": 0, "source": "ai"}},
-         "labels": {"event_type": _label("aftermath_of_natural_disaster", 0.99), "life_danger": _label(False, 1.0),
-                    "critical_time": _label(False, 1.0), "injured_people": _label("0", 1.0),
-                    "safe_for_volunteers": _label(True, 0.91), "hands_demand": _label("high", 0.55)},
-         "evaluation": {"reasons": ["skutki_zywiolu", "brak zagrozenia zycia"], "gap": None,
-                        "skills_required": ["sprzatanie", "noszenie"]},
-         "version": 1},
-}
-
 PRIORITIES = ["P1", "P2", "P3", "P4"]
 STATUSES = ["nowe", "ocenione", "przydzielone", "w_toku", "zakonczone", "anulowane"]
 UNIT_TYPES = ["karetka", "straz", "policja"]
 EDITABLE_FIELDS = ["priority", "kind", "scenario", "units_needed", "address", "victims", "volunteers_needed"]
+INT_FIELDS = {"scenario", "units_needed", "volunteers_needed"}
+OPEN = ("nowe", "ocenione", "przydzielone", "w_toku")
+REVIEW_BELOW = 0.6                  # same threshold as the rules engine ("do sprawdzenia")
+APPROVER = "operator"               # who approved: the agent only runs approved tools after approve() said yes
+
+
+def _val(inc: dict, key: str):
+    return (inc.get("fields", {}).get(key) or {}).get("value")
+
+
+def _labels(inc: dict) -> dict:
+    out = {}
+    for axis, lab in (inc.get("labels") or {}).items():
+        conf = lab.get("confidence")
+        out[axis] = {"value": lab.get("value"), "confidence": conf}
+        if conf is not None and conf < REVIEW_BELOW:
+            out[axis]["to_review"] = True
+    return out
+
+
+def _row(inc: dict) -> dict:
+    """One incident line for lists."""
+    return {"id": inc["id"], "status": inc["status"], "priority": _val(inc, "priority"),
+            "scenario": _val(inc, "scenario"), "title": inc.get("short") or (inc.get("summary") or "")[:80] or None,
+            "address": inc.get("address"), "awaiting_ai": not inc.get("labels")}
 
 
 def _incident(incident_id: int) -> dict:
-    if incident_id not in MOCK_INCIDENTS:
-        raise KeyError(f"incident {incident_id} not found")
-    return MOCK_INCIDENTS[incident_id]
+    return api.get(f"/incidents/{incident_id}")
 
 
-# ---------- dispatcher handlers ----------
+def _compact(inc: dict) -> dict:
+    ev = inc.get("evaluation") or {}
+    return {
+        "id": inc["id"], "status": inc["status"], "version": inc["version"], "source": inc.get("source"),
+        "title": inc.get("short"), "summary": inc.get("summary"), "address": inc.get("address"),
+        "located": inc.get("lat") is not None, "victims": inc.get("victims"),
+        "priority": _val(inc, "priority"), "kind": _val(inc, "kind"), "scenario": _val(inc, "scenario"),
+        "units_needed": _val(inc, "units_needed"), "volunteers_needed": inc.get("volunteers_needed"),
+        "volunteers_paused": bool(inc.get("volunteers_paused")), "units_approved": bool(inc.get("units_approved")),
+        "labels": _labels(inc),
+        "rules": {"reasons": ev.get("reasons", []), "gap": ev.get("gap"), "skills_required": ev.get("skills_required", []),
+                  "units_by_type": ev.get("units_by_type", {})},
+        "volunteers": [{"id": a["volunteer_id"], "name": a.get("name") or a.get("phone"), "status": a["status"]}
+                       for a in inc.get("assignments", [])],
+        "units": [{"id": u["id"], "callsign": u["callsign"], "type": u["type"], "status": u["status"]}
+                  for u in inc.get("units", [])],
+        "notes": [x.get("note") for x in (inc.get("suggestions") or [])[-3:]],
+    }
+
+
+# ---------- dispatcher handlers (GET/POST/PATCH on the backend API) ----------
 
 def list_incidents(status: str | None = None, max_priority: str | None = None):
-    # MOCK: GET /incidents?status=&max_priority=
-    rows = [{"id": i["id"], "status": i["status"], "priority": i["fields"]["priority"]["value"],
-             "summary": i["summary"]} for i in MOCK_INCIDENTS.values()]
-    if status:
-        rows = [r for r in rows if r["status"] == status]
-    if max_priority:
-        rows = [r for r in rows if PRIORITIES.index(r["priority"]) <= PRIORITIES.index(max_priority)]
-    return rows
+    # GET /incidents?status=&max_priority=
+    rank = PRIORITIES.index(max_priority) + 1 if max_priority else None
+    return [_row(i) for i in api.get("/incidents", status=status, max_priority=rank)]
 
 
 def get_incident(incident_id: int):
-    # MOCK: GET /incidents/{id}
-    return _incident(incident_id)
+    # GET /incidents/{id}
+    return _compact(_incident(incident_id))
 
 
 def queue_summary():
-    # MOCK: built from GET /incidents (sorted by priority_rank)
-    return {"open": 2, "top": [{"id": 14, "priority": "P1", "summary": MOCK_INCIDENTS[14]["summary"],
-                                "note": "luka w pomocy 18 min, scenariusz 2"},
-                               {"id": 15, "priority": "P4", "summary": MOCK_INCIDENTS[15]["summary"],
-                                "note": "scenariusz 1, wolontariusze"}]}
+    # GET /incidents (already sorted by priority_rank, then newest)
+    rows = [i for i in api.get("/incidents") if i["status"] in OPEN]
+    top = []
+    for i in rows[:5]:
+        r = _row(i)
+        gap = (i.get("evaluation") or {}).get("gap") or {}
+        if gap.get("eta_min") is not None and gap.get("window_min") is not None and gap["eta_min"] > gap["window_min"]:
+            r["help_gap_min"] = round(gap["eta_min"] - gap["window_min"], 1)
+        top.append(r)
+    return {"open": len(rows), "awaiting_ai": sum(1 for i in rows if not i.get("labels")), "top": top}
 
 
 def explain_priority(incident_id: int):
-    # MOCK: GET /incidents/{id} -> fields.priority + labels + evaluation.reasons
+    # GET /incidents/{id} -> fields.priority + labels + evaluation.reasons
     i = _incident(incident_id)
-    return {"priority": i["fields"]["priority"]["value"], "labels": i["labels"],
-            "reasons": i["evaluation"]["reasons"]}
+    pr = i.get("fields", {}).get("priority") or {}
+    return {"priority": pr.get("value"), "set_by": pr.get("source"), "labels": _labels(i),
+            "reasons": (i.get("evaluation") or {}).get("reasons", [])}
 
 
 def get_resource_status():
-    # MOCK: GET /resources (counts come from the DB view unit_counts, never from the model)
-    return {"karetka": {"wolna": 2, "wyslana": 2, "na_miejscu": 0, "niedostepna": 1},
-            "straz": {"wolna": 4, "wyslana": 1},
-            "policja": {"wolna": 3, "wyslana": 1}}
+    # GET /resources (counts come from the DB view unit_counts, never from the model)
+    return api.get("/resources")["counts"]
 
 
 def compute_gap(incident_id: int):
-    # MOCK: rules engine (person C), ETA is a simulation
-    gap = _incident(incident_id)["evaluation"]["gap"]
-    if not gap:
-        return {"gap_minutes": 0, "note": "brak okna krytycznego dla tej kategorii"}
-    return {**gap, "gap_minutes": gap["eta_min"] - gap["window_min"]}
+    # GET /incidents/{id} -> evaluation.gap / eta (the rules engine computed it; ETA is a simulation)
+    ev = _incident(incident_id).get("evaluation") or {}
+    gap = ev.get("gap")
+    if not gap or gap.get("window_min") is None:
+        return {"gap_minutes": 0, "note": "brak okna krytycznego dla tej kategorii", "eta": ev.get("eta")}
+    return {**gap, "gap_minutes": round(max(gap["eta_min"] - gap["window_min"], 0), 1)}
+
+
+def _free_units(inc: dict, unit_type: str) -> list[dict]:
+    units = [u for u in api.get("/resources")["units"] if u["type"] == unit_type
+             and (u["status"] == "wolna" or (u["status"] == "wyslana" and u["incident_id"] is None))]
+    if inc.get("lat") is not None:
+        for u in units:
+            u["distance_km"] = round(((u["lat"] - inc["lat"]) ** 2 + ((u["lon"] - inc["lon"]) * 0.61) ** 2) ** 0.5 * 111, 1)
+        units.sort(key=lambda u: (u["status"] != "wolna", u["distance_km"]))
+    return units
 
 
 def suggest_units(incident_id: int):
-    # MOCK: rules engine
+    # rules engine result (evaluation.units_by_type) + nearest free units from GET /resources
     i = _incident(incident_id)
-    n = i["fields"]["units_needed"]["value"]
-    return {"units": [{"type": "karetka", "count": n}] if n else [], "scenario": i["fields"]["scenario"]["value"]}
+    ev = i.get("evaluation") or {}
+    need = dict(ev.get("units_by_type") or {})
+    n = _val(i, "units_needed") or 0
+    if not need and n:
+        need = {(ev.get("gap") or {}).get("unit") or "karetka": n}
+    out = []
+    for t, count in need.items():
+        free = _free_units(i, t)[:count]
+        out.append({"type": t, "count": count, "nearest_free": [{"callsign": u["callsign"], "distance_km": u.get("distance_km"),
+                                                                "queued": u["status"] != "wolna"} for u in free]})
+    return {"scenario": _val(i, "scenario"), "units": out, "already_dispatched": len(i.get("units", []))}
 
 
 def suggest_followup_questions(incident_id: int):
-    # MOCK: could later be the LLM itself; kept as a tool to keep the loop uniform
-    _incident(incident_id)
-    return ["Czy poszkodowany oddycha?", "Czy ktoś jest przy poszkodowanym?", "Dokładny adres i piętro?"]
+    # from missing fields and uncertain labels of GET /incidents/{id}
+    i = _incident(incident_id)
+    q = []
+    if not i.get("address"):
+        q.append("Proszę podać dokładny adres: ulica, numer, miejscowość.")
+    elif i.get("lat") is None:
+        q.append("Czy może Pan/Pani doprecyzować adres (punkt orientacyjny, skrzyżowanie)?")
+    if i.get("victims") is None:
+        q.append("Ile osób jest poszkodowanych?")
+    review = {k for k, v in _labels(i).items() if v.get("to_review")}
+    asks = {"life_danger": "Czy ktoś jest nieprzytomny albo ma trudności z oddychaniem?",
+            "critical_time": "Czy stan poszkodowanego się pogarsza?",
+            "safe_for_volunteers": "Czy na miejscu jest ogień, prąd, gaz albo inne zagrożenie?",
+            "injured_people": "Ile dokładnie osób potrzebuje pomocy?",
+            "trapped": "Czy ktoś jest uwięziony albo nie może sam wyjść?"}
+    q += [asks[k] for k in asks if k in review]
+    return q or ["Czy sytuacja się zmieniła od początku rozmowy?"]
 
 
 def update_incident_field(incident_id: int, field: str, value: str, version: int):
-    # MOCK: PATCH /incidents/{id} {pole, wartosc, zrodlo: "ai", wersja}; API refuses to overwrite operator fields
-    i = _incident(incident_id)
-    if version != i["version"]:
-        return {"ok": False, "error": "409 stale version", "current_version": i["version"]}
-    return {"ok": True, "incident_id": incident_id, "field": field, "value": value, "source": "ai",
-            "version": version + 1}
+    # PATCH /incidents/{id} {pole, wartosc, zrodlo: "ai", wersja}; API refuses to overwrite operator fields
+    v: object = value
+    if field in INT_FIELDS:
+        v = int(value)
+    try:
+        return api.patch(f"/incidents/{incident_id}", {"pole": field, "wartosc": v, "zrodlo": "ai", "wersja": version,
+                                                       "author": "agent"})
+    except api.ApiError as e:
+        if str(e).startswith("409"):
+            return {"ok": False, "error": str(e), "current_version": _incident(incident_id)["version"]}
+        raise
 
 
 def cancel_incident(incident_id: int, reason: str):
-    # MOCK: POST /incidents/{id}/cancel {reason}; nothing is deleted
-    _incident(incident_id)
-    return {"ok": True, "incident_id": incident_id, "status": "anulowane", "reason": reason}
+    # POST /incidents/{id}/cancel {reason}; nothing is deleted
+    api.post(f"/incidents/{incident_id}/cancel", {"reason": reason, "actor": "agent"})
+    return {"ok": True, "incident_id": incident_id, "status": "anulowane"}
 
 
 def find_volunteers(incident_id: int, limit: int = 3):
-    # MOCK: GET /volunteers/find (hard filter + ranking in code, no model)
-    _incident(incident_id)
-    return [{"id": 3, "name": "Anna", "skills": ["pierwsza_pomoc", "samochod"], "distance_km": 0.8, "score": 0.91},
-            {"id": 7, "name": "Piotr", "skills": ["pierwsza_pomoc"], "distance_km": 1.6, "score": 0.78},
-            {"id": 9, "name": "Ola", "skills": ["sprzatanie", "noszenie"], "distance_km": 2.1, "score": 0.64}][:limit]
+    # GET /volunteers/find (hard filter + ranking in code, no model)
+    i = _incident(incident_id)
+    if i.get("lat") is None:
+        return {"error": "incident has no position (unknown address): ask the caller for the address first"}
+    skills = ",".join((i.get("evaluation") or {}).get("skills_required", []))
+    rows = api.get("/volunteers/find", lat=i["lat"], lon=i["lon"], skills=skills, limit=limit)
+    return [{"id": v["id"], "name": v.get("name"), "skills": v.get("labels"), "distance_km": v.get("distance_km"),
+             "score": v.get("score")} for v in rows]
 
 
 def notify_volunteers(incident_id: int, volunteer_ids: list):
-    # MOCK: POST /incidents/{id}/volunteers/notify (scenarios 1-3 only, enforced by the API)
-    scenario = _incident(incident_id)["fields"]["scenario"]["value"]
-    if scenario == 4:
-        return {"ok": False, "error": "422 scenario 4: services only, no volunteers"}
-    return {"ok": True, "notified": volunteer_ids, "status": "powiadomiony"}
+    # POST /incidents/{id}/volunteers/notify (scenarios 1-3 only, enforced by the API)
+    return api.post(f"/incidents/{incident_id}/volunteers/notify", {"volunteer_ids": volunteer_ids, "actor": "agent"})
 
 
 def dispatch_units(incident_id: int, unit_type: str, count: int):
-    # MOCK: POST /incidents/{id}/dispatch {..., approved_by}; needs human approval
-    _incident(incident_id)
-    return {"ok": True, "incident_id": incident_id, "dispatched": [{"type": unit_type, "count": count}],
-            "status": "przydzielone"}
+    # POST /incidents/{id}/dispatch {unit_ids, approved_by}; runs only after the operator approved (Agent.approve)
+    i = _incident(incident_id)
+    free = _free_units(i, unit_type)[:count]
+    if len(free) < count:
+        return {"ok": False, "error": f"only {len(free)} free unit(s) of type {unit_type}"}
+    api.post(f"/incidents/{incident_id}/dispatch", {"unit_ids": [u["id"] for u in free], "approved_by": APPROVER,
+                                                    "actor": "agent"})
+    return {"ok": True, "incident_id": incident_id, "dispatched": [u["callsign"] for u in free]}
 
 
 def edit_dispatch(incident_id: int, unit_type: str, count: int):
-    # MOCK: POST /incidents/{id}/dispatch (edit); needs human approval
-    _incident(incident_id)
-    return {"ok": True, "incident_id": incident_id, "units": [{"type": unit_type, "count": count}]}
+    # PATCH /units/{id} (release) or POST /incidents/{id}/dispatch (add); runs only after approval
+    i = _incident(incident_id)
+    mine = [u for u in i.get("units", []) if u["type"] == unit_type]
+    if count < len(mine):
+        for u in mine[count:]:
+            api.patch(f"/units/{u['id']}", {"status": "wolna", "approved_by": APPROVER, "actor": "agent"})
+        return {"ok": True, "released": [u["callsign"] for u in mine[count:]]}
+    if count > len(mine):
+        return dispatch_units(incident_id, unit_type, count - len(mine))
+    return {"ok": True, "note": "no change"}
 
 
 def close_incident(incident_id: int, note: str = ""):
-    # MOCK: POST /incidents/{id}/close {approved_by}; needs human approval
-    _incident(incident_id)
+    # POST /incidents/{id}/close {approved_by}; runs only after approval
+    api.post(f"/incidents/{incident_id}/close", {"actor": "agent", "approved_by": APPROVER})
     return {"ok": True, "incident_id": incident_id, "status": "zakonczone"}
 
 
 def classify_report(text: str):
-    # REAL: basal-omni labels. Raises ValueError when the basal server is down (agent reports it).
+    # basal-omni labels. Raises ValueError when the basal server is down (agent reports it).
     return basal.classify(text)
 
 
 # ---------- volunteer handlers (volunteer SMS channel only) ----------
 
+def _sms(phone: str, text: str):
+    return api.post("/sms/inbound", {"od": phone, "tekst": text, "kanal": "wolontariusz"})
+
+
 def register_volunteer(phone: str, name: str = ""):
-    # MOCK: SMS "START" -> POST /sms/inbound (creates profile "oczekuje")
-    return {"ok": True, "volunteer_id": 21, "phone": phone, "status": "oczekuje"}
+    # SMS "START" -> POST /sms/inbound (creates profile "oczekuje")
+    res = _sms(phone, "START")
+    if name and res.get("volunteer_id"):
+        api.patch(f"/volunteers/{res['volunteer_id']}", {"fields": {"name": name}, "actor": "agent"})
+    return res
 
 
 def update_volunteer_profile(volunteer_id: int, skills: list | None = None, max_distance_km: float | None = None):
-    # MOCK: PATCH /volunteers/{id}
-    return {"ok": True, "volunteer_id": volunteer_id, "skills": skills or [], "max_distance_km": max_distance_km}
+    # PATCH /volunteers/{id} (skills = labels in the DB, validated by the API)
+    fields = {k: v for k, v in (("labels", skills), ("max_distance_km", max_distance_km)) if v is not None}
+    if not fields:
+        return {"ok": False, "error": "nothing to change: give skills or max_distance_km"}
+    return api.patch(f"/volunteers/{volunteer_id}", {"fields": fields, "actor": "agent"})
 
 
 def record_consent(volunteer_id: int):
-    # MOCK: POST /volunteers/{id}/consent
-    return {"ok": True, "volunteer_id": volunteer_id, "consent": True}
+    # POST /volunteers/{id}/consent
+    return api.post(f"/volunteers/{volunteer_id}/consent", actor="agent")
 
 
 def handle_sms_reply(phone: str, text: str):
-    # MOCK: POST /sms/inbound {od, tekst, kanal: "wolontariusz"}; the API runs the state machine
-    effects = {"TAK": "zgoda", "NIE": "odmowa", "KONIEC": "zakonczony", "STOP": "nieaktywny"}
-    return {"ok": True, "phone": phone, "command": text, "new_status": effects.get(text, "bez zmian")}
+    # POST /sms/inbound {od, tekst, kanal: "wolontariusz"}; the API runs the state machine
+    return _sms(phone, text)
 
 
 def report_problem(phone: str, description: str):
-    # MOCK: SMS "PROBLEM" -> incident back to the operator queue (note in suggestions)
-    return {"ok": True, "phone": phone, "note": description, "incident_back_to_operator": True}
+    # SMS "PROBLEM" -> POST /sms/inbound: assignment aborted, incident back to the operator queue
+    return _sms(phone, f"PROBLEM {description}")
 
 
 _ID = _p("integer", "Incident id")
@@ -267,19 +340,21 @@ DISPATCHER_TOOLS = [
          {"properties": {}}, get_resource_status),
     Tool("compute_gap", "Services ETA, critical window and help gap in minutes for an incident.",
          {"properties": {"incident_id": _ID}, "required": ["incident_id"]}, compute_gap),
-    Tool("suggest_units", "Suggested number and type of units for an incident.",
+    Tool("suggest_units", "Units the rules engine wants for an incident and the nearest free ones.",
          {"properties": {"incident_id": _ID}, "required": ["incident_id"]}, suggest_units),
     Tool("suggest_followup_questions", "Questions the operator can still ask the caller.",
          {"properties": {"incident_id": _ID}, "required": ["incident_id"]}, suggest_followup_questions),
     Tool("update_incident_field", "Change one incident field as AI. Never overwrites operator fields.",
          {"properties": {"incident_id": _ID, "field": _p("string", "Field name", enum=EDITABLE_FIELDS),
-                         "value": _p("string", "New value"),
+                         "value": _p("string", "New value: priority P1-P4; kind medical|accident|fire|missing_person|"
+                                     "aftermath_of_natural_disaster|daily_help|other; scenario 1-4; victims 0|1|2-5|6+; "
+                                     "units_needed / volunteers_needed a number; address as text"),
                          "version": _p("integer", "Current incident version (from get_incident)")},
           "required": ["incident_id", "field", "value", "version"]}, update_incident_field),
     Tool("cancel_incident", "Cancel an incident with a reason (nothing is deleted).",
          {"properties": {"incident_id": _ID, "reason": _p("string", "Why it is cancelled")},
           "required": ["incident_id", "reason"]}, cancel_incident),
-    Tool("find_volunteers", "Find and rank volunteers for an incident.",
+    Tool("find_volunteers", "Find and rank volunteers near the incident who have the required skills.",
          {"properties": {"incident_id": _ID, "limit": _p("integer", "Max candidates")},
           "required": ["incident_id"]}, find_volunteers),
     Tool("notify_volunteers", "Send SMS to chosen volunteers (scenarios 1-3).",

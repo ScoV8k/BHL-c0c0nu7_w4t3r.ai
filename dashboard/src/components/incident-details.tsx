@@ -85,6 +85,36 @@ function engineOf(i: Incident): { labels: string; warn?: boolean } {
   return { labels: "basal-omni" }
 }
 
+// Odprawa agenta (lokalny LLM z narzędziami) po ocenie zgłoszenia. Wpisy dziennika są od najstarszego: bierzemy ostatni.
+function AgentBriefing({ audit }: { audit: AuditEntry[] }) {
+  const b = audit.findLast((e) => e.briefing)?.briefing
+  if (!b) return null
+  return (
+    <section className="flex flex-col gap-1 rounded-lg border border-sky-200 bg-sky-50/60 p-3 dark:border-sky-900 dark:bg-sky-950/30">
+      <div className="flex items-center justify-between gap-2">
+        <SectionLabel>Odprawa agenta</SectionLabel>
+        {b.tools && b.tools.length > 0 && (
+          <span className="text-[10px] text-muted-foreground" title={b.tools.join(", ")}>
+            narzędzia: {b.tools.length}
+          </span>
+        )}
+      </div>
+      {b.pending ? (
+        <p className="text-sm text-muted-foreground">Agent analizuje zgłoszenie…</p>
+      ) : b.error ? (
+        <p className="text-sm text-red-700 dark:text-red-400">Agent nie zadziałał: {b.error}</p>
+      ) : (
+        <p className="text-sm leading-relaxed whitespace-pre-line">{b.reply}</p>
+      )}
+      {b.proposed && b.proposed.length > 0 && (
+        <p className="text-xs text-amber-800 dark:text-amber-300">
+          Proponuje (wymaga Twojej decyzji): {b.proposed.join("; ")}
+        </p>
+      )}
+    </section>
+  )
+}
+
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return (
     <h3 className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{children}</h3>
@@ -436,6 +466,8 @@ export function IncidentDetails({
           </details>
         )}
       </section>
+
+      <AgentBriefing audit={audit} />
 
       {/* Bez wyniku potoku AI nie pokazujemy domyślnych etykiet z pewnością 0%: wyglądałyby jak ocena. */}
       {incident.awaitingAi ? null : (

@@ -4,7 +4,7 @@ import json
 import httpx
 import pytest
 
-from agent import tools as T
+from agent import api, tools as T
 from agent.agent import Agent, PROMPTS
 from agent.events import new_incident_event
 from agent.llm import OllamaChat, parse_message
@@ -60,17 +60,18 @@ def test_tool_result_goes_back_to_model():
     assert second[2]["role"] == "assistant" and second[2]["tool_calls"][0]["function"]["name"] == "get_resource_status"
     [tm] = tool_messages(llm.requests[1])
     assert tm["tool_name"] == "get_resource_status"
-    assert json.loads(tm["content"])["karetka"]["wolna"] == 2
+    assert json.loads(tm["content"])["karetka"]["wolna"] == 3      # counted by the DB (seed=42)
 
 
 def test_several_calls_in_one_message():
-    llm = FakeLLM({"content": "", "tool_calls": [{"name": "get_incident", "arguments": {"incident_id": 14}},
-                                                 {"name": "compute_gap", "arguments": {"incident_id": 14}}]},
+    llm = FakeLLM({"content": "", "tool_calls": [{"name": "get_incident", "arguments": {"incident_id": 6}},
+                                                 {"name": "compute_gap", "arguments": {"incident_id": 6}}]},
                   say("ok"))
-    res = Agent(llm).run("Zgłoszenie 14?")
+    res = Agent(llm).run("Zgłoszenie 6?")
     assert [c.status for c in res.tool_calls] == ["ok", "ok"]
     assert len(tool_messages(llm.requests[1])) == 2
-    assert res.tool_calls[1].result["gap_minutes"] == 18
+    assert res.tool_calls[1].result["gap_minutes"] == 18           # ETA 28 min, window 10 min (seed)
+    assert res.tool_calls[0].result["rules"]["gap"]["unit"] == "karetka"
 
 
 @pytest.mark.parametrize("args,err", [
@@ -101,7 +102,7 @@ def test_unknown_tool_does_not_crash():
 def test_tool_exception_becomes_error():
     llm = FakeLLM(call("get_incident", incident_id=999), say("Nie ma takiego zgłoszenia."))
     rec = Agent(llm).run("x").tool_calls[0]
-    assert rec.status == "error" and "999" in rec.result
+    assert rec.status == "error" and "404" in rec.result and "999" in rec.result
 
 
 # ---------- approval and channels ----------
@@ -117,10 +118,12 @@ def test_dangerous_tool_denied_by_default():
 
 def test_dangerous_tool_runs_after_approval():
     asked = []
-    llm = FakeLLM(call("dispatch_units", incident_id=14, unit_type="karetka", count=1), say("Wysłano."))
-    res = Agent(llm, approve=lambda n, a: asked.append((n, a)) or True).run("Wyślij karetkę do 14")
-    assert asked == [("dispatch_units", {"incident_id": 14, "unit_type": "karetka", "count": 1})]
-    assert res.tool_calls[0].status == "ok" and res.tool_calls[0].result["status"] == "przydzielone"
+    llm = FakeLLM(call("dispatch_units", incident_id=7, unit_type="karetka", count=1), say("Wysłano."))
+    res = Agent(llm, approve=lambda n, a: asked.append((n, a)) or True).run("Wyślij karetkę do 7")
+    assert asked == [("dispatch_units", {"incident_id": 7, "unit_type": "karetka", "count": 1})]
+    rec = res.tool_calls[0]
+    assert rec.status == "ok" and len(rec.result["dispatched"]) == 1
+    assert [u["callsign"] for u in api.get("/incidents/7")["units"]] == rec.result["dispatched"]   # written by the backend
 
 
 def test_approval_flags_match_doc():
@@ -163,29 +166,36 @@ def test_audit_gets_every_call_including_rejected():
 
 
 def test_result_is_json_serializable():
-    llm = FakeLLM(call("get_incident", incident_id=14), say("ok"))
+    llm = FakeLLM(call("get_incident", incident_id=6), say("ok"))
     d = Agent(llm).run("x").to_dict()
     assert json.loads(json.dumps(d))["tool_calls"][0]["name"] == "get_incident"
 
 
 # ---------- basal output in the agent ----------
 
-def test_mock_labels_match_basal_format():
-    for inc in T.MOCK_INCIDENTS.values():
-        assert list(inc["labels"]) == list(basal.QUESTIONS)
-        for axis, lab in inc["labels"].items():
-            assert set(lab) == {"value", "confidence", "probabilities"}
-            if basal.QUESTIONS[axis]["type"] == "choice":
-                assert lab["value"] in basal.QUESTIONS[axis]["criteria"]
-            else:
-                assert isinstance(lab["value"], bool)
+def _labels(review_axis="hands_demand"):
+    """Labels in the basal.classify() format: every axis sure, one uncertain."""
+    out = {}
+    for axis, q in basal.QUESTIONS.items():
+        value = next(iter(q["criteria"])) if q["type"] == "choice" else False
+        out[axis] = T._label(value, 1.0)
+    out[review_axis] = T._label("high", 0.55)
+    return out
+
+
+def test_get_incident_returns_backend_labels_and_rules():
+    rec = Agent(FakeLLM(call("get_incident", incident_id=6), say("ok"))).run("x").tool_calls[0]
+    inc = rec.result
+    assert inc["id"] == 6 and inc["priority"] == "P1" and inc["scenario"] == 2 and inc["version"] >= 1
+    assert inc["labels"] and all(set(lab) <= {"value", "confidence", "to_review"} for lab in inc["labels"].values())
+    assert inc["rules"]["skills_required"] == ["first_aid"]
 
 
 def test_new_incident_event_contains_basal_labels():
-    inc = T.MOCK_INCIDENTS[15]
-    text = new_incident_event(15, inc["summary"], {"address": inc["address"]}, inc["labels"],
-                              {"priority": "P4", "scenario": 1, "reasons": inc["evaluation"]["reasons"]})
-    assert "#15" in text and inc["summary"] in text and "address=Wał Miedzeszyński 45" in text
+    labels = _labels()
+    text = new_incident_event(15, "Zalana piwnica", {"address": "Wał Miedzeszyński 45"}, labels,
+                              {"priority": "P4", "scenario": 1, "reasons": ["woda bez zagrożenia życia"]})
+    assert "#15" in text and "Zalana piwnica" in text and "address=Wał Miedzeszyński 45" in text
     for axis in basal.QUESTIONS:
         assert axis in text
     assert "life_danger = false (confidence 1.00)" in text
@@ -195,21 +205,66 @@ def test_new_incident_event_contains_basal_labels():
 
 
 def test_event_is_passed_to_model_unchanged():
-    inc = T.MOCK_INCIDENTS[14]
-    event = new_incident_event(14, inc["summary"], {}, inc["labels"])
+    event = new_incident_event(6, "Zasłabnięcie", {}, _labels())
     llm = FakeLLM(say("P1, zasłabnięcie."))
     Agent(llm).run(event)
     assert llm.requests[0]["messages"][-1]["content"] == event
 
 
 def test_classify_report_calls_basal(monkeypatch):
-    fake = {"labels": T.MOCK_INCIDENTS[14]["labels"], "model": "basal-omni"}
+    fake = {"labels": {**_labels(), "event_type": T._label("medical", 0.9)}, "model": "basal-omni"}
     seen = []
     monkeypatch.setattr(basal, "classify", lambda text: seen.append(text) or fake)
     llm = FakeLLM(call("classify_report", text="Mężczyzna zasłabł"), say("medyczne"))
     rec = Agent(llm).run("Oceń SMS").tool_calls[0]
     assert seen == ["Mężczyzna zasłabł"] and rec.status == "ok" and rec.result == fake
     assert json.loads(tool_messages(llm.requests[1])[0]["content"])["labels"]["event_type"]["value"] == "medical"
+
+
+# ---------- tools write only through the backend API ----------
+
+def test_update_field_respects_version_and_operator():
+    v = api.get("/incidents/7")["version"]
+    llm = FakeLLM(call("update_incident_field", incident_id=7, field="victims", value="2-5", version=v),
+                  call("update_incident_field", incident_id=7, field="victims", value="6+", version=v), say("ok"))
+    first, stale = Agent(llm).run("x").tool_calls
+    assert first.status == "ok" and api.get("/incidents/7")["victims"] == "2-5"
+    assert stale.result["ok"] is False and "409" in stale.result["error"] and stale.result["current_version"] == v + 1
+
+
+def test_queue_and_suggestions():
+    llm = FakeLLM(call("queue_summary"), call("suggest_units", incident_id=6), call("explain_priority", incident_id=6), say("ok"))
+    q, units, why = Agent(llm).run("x").tool_calls
+    assert q.result["open"] >= 8 and q.result["top"][0]["priority"] == "P1"
+    assert any(r.get("help_gap_min") == 18 for r in q.result["top"])
+    assert units.status == "ok" and why.result["priority"] == "P1"
+
+
+def test_find_and_notify_volunteers_via_api():
+    llm = FakeLLM(call("find_volunteers", incident_id=7, limit=2), say("ok"))
+    found = Agent(llm).run("x").tool_calls[0].result
+    assert found and all("distance_km" in v for v in found)
+    llm = FakeLLM(call("notify_volunteers", incident_id=7, volunteer_ids=[found[0]["id"]]), say("ok"))
+    rec = Agent(llm).run("x").tool_calls[0]
+    assert rec.status == "ok" and rec.result["notified"] == [found[0]["id"]]
+
+
+def test_volunteer_channel_sms_goes_to_state_machine():
+    llm = FakeLLM({"content": "", "tool_calls": [{"name": "register_volunteer", "arguments": {"phone": "+48500999111", "name": "Ola"}}]}, say("ok"))
+    rec = Agent(llm, channel="volunteer").run("START").tool_calls[0]
+    vid = rec.result["volunteer_id"]
+    assert api.get(f"/volunteers/{vid}")["name"] == "Ola"
+    llm = FakeLLM(call("update_volunteer_profile", volunteer_id=vid, skills=["teleport"]), say("ok"))
+    assert Agent(llm, channel="volunteer").run("x").tool_calls[0].status == "error"   # backend validates skills
+
+
+def test_close_needs_approval_and_goes_through_backend():
+    llm = FakeLLM(call("close_incident", incident_id=7, note="ok"), say("ok"))
+    assert Agent(llm).run("x").tool_calls[0].status == "denied" and api.get("/incidents/7")["status"] == "ocenione"
+    llm = FakeLLM(call("close_incident", incident_id=7, note="ok"), say("ok"))
+    assert Agent(llm, approve=lambda n, a: True).run("x").tool_calls[0].status == "ok"
+    assert api.get("/incidents/7")["status"] == "zakonczone"
+    assert any(a["action"] == "close_incident" for a in api.get("/audit", limit=10))
 
 
 def test_classify_report_basal_down(monkeypatch):

@@ -19,11 +19,11 @@ def ollama_models(host: str = config.OLLAMA_HOST, timeout: float = 3.0) -> list[
     return [m.get("name", "") for m in r.json().get("models", [])]
 
 
-def require_model(model: str = config.CLEANER_MODEL, host: str = config.OLLAMA_HOST) -> None:
+def require_model(model: str = config.CLEANER_MODEL, host: str = config.OLLAMA_HOST, env: str = "CLEANER_MODEL") -> None:
     """Rzuca ModelUnavailable, gdy Ollama nie działa albo nie ma modelu `model` (nazwa bez tagu = :latest)."""
     names = ollama_models(host)
     wanted = {model, f"{model}:latest"} if ":" not in model else {model}
     if not wanted & set(names):
         have = ", ".join(names) or "brak"
         raise ModelUnavailable(f"Nie znaleziono modelu {model} w Ollamie ({host}); dostępne: {have}. "
-                               f"Uruchom: ollama pull {model} (albo ustaw CLEANER_MODEL)")
+                               f"Uruchom: ollama pull {model} (albo ustaw {env})")

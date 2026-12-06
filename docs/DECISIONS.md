@@ -184,3 +184,21 @@
   (zasięg, umiejętności, wolny); inaczej kończy na rejestracji i mówi dlaczego. START, TAK i KONIEC idą przez prawdziwe `repo.handle_sms`.
 - Wolontariusze z seeda mają gotowy profil z quizu (odpowiedzi, rejon, ograniczenia).
 - `requirements.txt`: `uvicorn[standard]` (bez biblioteki websocket `/ws` zwraca 404). `vite.config.ts`: `BHL_API_URL` zmienia adres backendu.
+
+## Agent w przebiegu zgłoszenia (2026-12-06)
+- **Narzędzia agenta wołają API backendu** (`agent/api.py`, `BHL_API`, domyślnie `http://127.0.0.1:8000`, nagłówki `X-Role: agent`
+  i `X-Token` z `BHL_AGENT_TOKEN`). Mocki usunięte; nazwy, argumenty i schematy narzędzi bez zmian. Zapis tylko przez wąskie endpointy
+  (jedna ścieżka zapisu z dashboardem), błędy API wracają do modelu jako treść (np. „422 scenariusz nie przewiduje wolontariuszy”,
+  409 przy nieaktualnej wersji z `current_version`). Liczniki jednostek z `GET /resources` (widok w bazie).
+- **Odprawa po ocenie** (`backend/app/agent_hook.py`): po `evaluate_with_rules` (wywołanym w symulacji albo przez `POST /evaluate` z etykietami
+  z workera, nie od operatora) agent dostaje `new_incident_event` i w wątku w tle sam wybiera narzędzia (limit 6 kroków). Dziennik:
+  `agent_briefing_start`, `agent_tool` przy każdym wywołaniu, `agent_briefing` z odpowiedzią albo błędem. Panel zgłoszenia pokazuje
+  „Odprawa agenta” i propozycje groźnych akcji.
+- **Groźne akcje w odprawie zawsze odrzucone** (`deny_all`): agent może zaproponować wysłanie jednostek albo zamknięcie, ale decyduje
+  operator przyciskiem w dashboardzie. Zgoda w Air (ACP `session/request_permission`) to osobny kanał.
+- **Modele sprawdzane przed startem**: oprócz `CLEANER_MODEL` także `AGENT_MODEL` (domyślnie `Qwen-9B-uncensored:latest`, inny niż
+  `qwen3:4b`). Brak = 503 z komunikatem „ollama pull … (albo ustaw AGENT_MODEL)”. `BHL_AGENT=0` wyłącza odprawy (testy backendu).
+- **`start_demo.py`**: backend dostaje `BHL_SIM_AI=worker` (nagranie z dashboardu tylko transkrybuje, ocenia `ai.worker`, bez podwójnej
+  oceny) i `BHL_API`. Worker bez basala działa z `--llm-labels` (etykiety z LLM, „do sprawdzenia”); bez etykiet nie ma reguł ani odprawy.
+- **Ograniczenie**: w trybie z tokenami rola `agent` nie może podać `approved_by` (zgodnie z zasadą „zgoda człowieka”), więc
+  `dispatch_units` / `close_incident` agenta przejdą przez API dopiero, gdy zgodę przekaże operator (token operatora) — do zrobienia przy ACP.

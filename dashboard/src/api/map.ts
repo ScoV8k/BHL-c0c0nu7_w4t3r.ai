@@ -10,7 +10,7 @@ import {
   type Unit,
 } from "@/data/incidents"
 import type { Sms, TrustLevel, Volunteer } from "@/data/volunteers"
-import type { AuditActor, AuditEntry } from "@/lib/audit"
+import type { AuditActor, AuditEntry, Briefing } from "@/lib/audit"
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = Record<string, any>
@@ -188,5 +188,22 @@ export function audit(a: Row): AuditEntry {
     a.result ? `→ ${JSON.stringify(a.result)}` : "",
     a.reason ? `(${a.reason})` : "",
   ].filter(Boolean)
-  return { at: hhmmss(a.created_at), actor, who, tool: a.action, text: parts.join(" ") || "—" }
+  return { at: hhmmss(a.created_at), actor, who, tool: a.action, text: parts.join(" ") || "—", briefing: briefing(a) }
+}
+
+const UNIT_PL: Record<string, string> = { karetka: "karetka", straz: "straż", policja: "policja" }
+const TOOL_PL: Record<string, string> = {
+  dispatch_units: "wysłanie jednostek",
+  edit_dispatch: "zmiana jednostek",
+  close_incident: "zamknięcie zgłoszenia",
+}
+function briefing(a: Row): Briefing | undefined {
+  if (a.action === "agent_briefing_start") return { pending: true }
+  if (a.action !== "agent_briefing") return undefined
+  const r = a.result ?? {}
+  const proposed = (r.proposed ?? []).map(
+    (p: { tool: string; arguments: Record<string, unknown> }) =>
+      `${TOOL_PL[p.tool] ?? p.tool}${p.arguments.unit_type ? `: ${p.arguments.count ?? 1} × ${UNIT_PL[String(p.arguments.unit_type)] ?? p.arguments.unit_type}` : ""}`,
+  )
+  return { reply: r.reply, error: r.error, proposed, tools: r.tools }
 }

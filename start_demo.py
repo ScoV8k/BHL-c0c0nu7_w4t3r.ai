@@ -6,7 +6,10 @@ Uruchamia (każdy jako osobny proces, logi w katalogu tymczasowym, ścieżka wyp
   backend     uvicorn backend.app.main:app            :8000
   whisper     python -m whisper.live_server           :8001  (mikrofon z dashboardu -> tekst)
   basal       basal-serve (MLX)                       :8002  (kategorie; inny port niż backend)
-  worker      python -m ai.worker --basal                    (LLM w Ollamie + basal, gdy rozmowa ucichnie)
+  worker      python -m ai.worker --basal                    (LLM w Ollamie + basal, gdy rozmowa ucichnie;
+                                                              bez basala --llm-labels: kategorie z LLM)
+Po ocenie backend uruchamia agenta (AGENT_MODEL w Ollamie), który robi odprawę dla operatora (panel zgłoszenia).
+Backend dostaje BHL_SIM_AI=worker: nagranie z dashboardu tylko transkrybuje, ocenia worker (bez podwójnej oceny).
   dashboard   npm run dev                             :5173
 Usługa, która już działa na swoim porcie, nie jest uruchamiana drugi raz. Ollama musi działać osobno
 (sprawdzamy tylko, czy odpowiada i czy ma model). Basal: BASAL_SERVE (domyślnie ~/basal-env/bin/basal-serve)
@@ -32,6 +35,7 @@ HOME = pathlib.Path.home()
 BASAL_PORT = 8002
 OLLAMA = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
 OLLAMA_MODEL = os.environ.get("CLEANER_MODEL", "qwen3:4b")
+AGENT_MODEL = os.environ.get("AGENT_MODEL", "Qwen-9B-uncensored:latest")
 
 
 def get(url, timeout=1.5):
@@ -112,7 +116,8 @@ def main():
 
     try:
         if not service("backend", "http://127.0.0.1:8000/health",
-                       [PY, "-m", "uvicorn", "backend.app.main:app", "--port", "8000"], 30):
+                       [PY, "-m", "uvicorn", "backend.app.main:app", "--port", "8000"], 30,
+                       env={"BHL_SIM_AI": "inline" if a.no_worker else "worker", "BHL_API": "http://127.0.0.1:8000"}):
             raise SystemExit("Backend nie działa, reszta nie ma sensu. Zobacz log backendu.")
 
         if not a.no_whisper and service("whisper", "http://127.0.0.1:8001/health",
@@ -139,13 +144,14 @@ def main():
             status["ollama"] = "NIE DZIAŁA: uruchom Ollamę (bez niej worker nie policzy streszczenia)"
         else:
             names = [m.get("name", "") for m in json.loads(body or b"{}").get("models", [])]
-            status["ollama"] = "OK" if any(n.startswith(OLLAMA_MODEL) for n in names) else f"brak modelu: ollama pull {OLLAMA_MODEL}"
+            missing = [m for m in (OLLAMA_MODEL, AGENT_MODEL) if not any(n == m or n == f"{m}:latest" for n in names)]
+            status["ollama"] = "OK" if not missing else "brak modelu: " + "; ".join(f"ollama pull {m}" for m in missing)
 
         if not a.no_worker:
-            cmd = [PY, "-m", "ai.worker", "--api", "http://127.0.0.1:8000"] + (["--basal"] if basal_ok else [])
+            cmd = [PY, "-m", "ai.worker", "--api", "http://127.0.0.1:8000"] + (["--basal"] if basal_ok else ["--llm-labels"])
             procs["worker"] = start("worker", cmd, env={"BASAL_URL": f"http://127.0.0.1:{BASAL_PORT}"})
             time.sleep(4)
-            status["worker"] = ("OK" + ("" if basal_ok else " (bez basala: bez kategorii)")) if procs["worker"].poll() is None \
+            status["worker"] = ("OK" + ("" if basal_ok else " (bez basala: kategorie z LLM, do sprawdzenia)")) if procs["worker"].poll() is None \
                 else f"NIE WSTAŁ (log: {LOGS / 'worker.log'})"
 
         npm = shutil.which("npm") or shutil.which("npm.cmd") or "npm"

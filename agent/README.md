@@ -5,8 +5,9 @@ Agent z dokumentu architektury ("Agent dyspozytor: lokalny LLM, pętla narzędzi
 kroków i odpowiada po polsku. Model decyduje, kod pilnuje reguł: walidacja argumentów, zgoda człowieka
 przed groźnymi akcjami, audyt każdego wywołania.
 
-**Stan:** pętla, walidacja, zgody, kanały i testy działają. Narzędzia to **mocki** (stałe dane w słowniku bazy),
-poza `classify_report`, które woła prawdziwy basal-omni. ACP (JetBrains Air) jeszcze nie jest podpięte.
+**Stan:** pętla, walidacja, zgody, kanały i testy działają. Narzędzia wołają **API backendu** (`agent/api.py`, adres `BHL_API`,
+domyślnie `http://127.0.0.1:8000`, token `BHL_AGENT_TOKEN`), `classify_report` woła basal-omni. Po ocenie każdego zgłoszenia backend
+uruchamia agenta sam (`backend/app/agent_hook.py`, odprawa w panelu zgłoszenia). ACP (JetBrains Air) jeszcze nie jest podpięte.
 
 ## Szybki start
 ```
@@ -54,10 +55,10 @@ Kanał wolontariusza nie widzi narzędzi dyspozytorskich (nie trafiają do model
 Statusy w `tool_calls`: `ok`, `error` (wyjątek w narzędziu), `invalid` (złe argumenty), `denied` (brak zgody),
 `unknown_tool`. W każdym przypadku poza `ok` model dostaje opis błędu i może poprawić argumenty albo wyjaśnić problem.
 
-## Podmiana mocka na prawdziwe narzędzie
-Każdy mock w `tools.py` ma komentarz `# MOCK: <endpoint>` z `claude_database.md`. Zamień ciało funkcji na wywołanie
-API (np. `httpx.get(f"{API}/resources").json()`), zostawiając nazwę, argumenty i schemat. Testy jednostkowe agenta
-nie zależą od danych mocków poza `MOCK_INCIDENTS` (14 i 15).
+## Narzędzia a API
+Każdy handler w `tools.py` ma komentarz z endpointem, który woła. Backend pilnuje reguł (pola operatora, wersje, scenariusze, zgoda),
+a błąd API (`ApiError("422 ...")`) wraca do modelu jako wynik narzędzia ze statusem `error`. Testy agenta (`agent/tests`) stawiają
+bazę z `seed.py` i podpinają `TestClient` przez `api.set_client()`, więc sprawdzają prawdziwe zapisy.
 
 Nowe narzędzie: funkcja + `Tool(name, description, parameters, handler, needs_approval)` w `DISPATCHER_TOOLS` albo
 `VOLUNTEER_TOOLS`, test w `tests/test_agent.py`. Opis i schemat po angielsku, krótko: model 9B myli się przy długich listach.
@@ -66,6 +67,8 @@ Nowe narzędzie: funkcja + `Tool(name, description, parameters, handler, needs_a
 | Zmienna | Domyślnie |
 |---|---|
 | `AGENT_MODEL` | `Qwen-9B-uncensored:latest` |
+| `BHL_API` | `http://127.0.0.1:8000` (backend dla narzędzi) |
+| `BHL_AGENT` | `1` (`0` = backend nie robi odprawy po ocenie) |
 | `OLLAMA_URL` | `http://127.0.0.1:11434` |
 | `BASAL_URL` | `http://127.0.0.1:8000` (dla `classify_report`) |
 
@@ -73,14 +76,14 @@ Nowe narzędzie: funkcja + `Tool(name, description, parameters, handler, needs_a
 
 ## Testy
 ```
-.venv/bin/python -m pytest agent -q            # 25 testów jednostkowych, bez sieci (skryptowany FakeLLM)
+.venv/bin/python -m pytest agent -q            # 30 testów, bez sieci (FakeLLM, backend z seed.py przez TestClient)
 .venv/bin/python -m pytest agent -q -m live    # 4 testy na prawdziwym modelu (i basal), ~1,5 min
 ```
 Jednostkowe sprawdzają wejście do modelu (wiadomości, schematy narzędzi, format zapytania do Ollamy) i wyjście
 (wywołania, statusy, odpowiedź, audyt, limit kroków, zgody, kanały, format etykiet basal). Live sprawdzają wybór
 narzędzi przez prawdziwy model; pomijane, gdy Ollama albo basal nie działa.
 
-## Wyniki na prawdziwym modelu (M4, Qwen 9B Q4)
+## Wyniki na prawdziwym modelu (M4, Qwen 9B Q4, jeszcze na mockach narzędzi)
 | Zdarzenie | Narzędzia | Czas |
 |---|---|---|
 | "Ile mamy teraz wolnych karetek?" | `get_resource_status` → "2 wolne karetki" | 8 s (29 s z ładowaniem modelu) |
@@ -94,6 +97,5 @@ Prompt systemowy wyjaśnia priorytety P1–P4 i scenariusze 1–4. Bez tego mode
 a w kanale wolontariusza odpowiadał na "TAK" bez wywołania narzędzia.
 
 ## Dalej (poza zakresem teraz)
-- Prawdziwe narzędzia przez API backendu (mapowanie etykiet EN → PL).
 - ACP przez stdio dla JetBrains Air: JSON-RPC na stdout, logi na stderr, `approve` = `session/request_permission`.
 - `audit` = `POST /audit`.

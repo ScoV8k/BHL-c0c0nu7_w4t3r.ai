@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 
 from ai.health import ModelUnavailable, require_model
 
-from . import geocode, repo
+from . import agent_hook, geocode, repo
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 AUDIO_DIR = ROOT / "data" / "audio"
@@ -87,9 +87,14 @@ def _mode():
 
 
 def _preflight(mode):
-    """Tryb inline: bez modelu w Ollamie nie zaczynamy (ModelUnavailable -> HTTP 503 z komunikatem)."""
-    if mode == "inline":
-        require_model()
+    """Bez modeli w Ollamie nie zaczynamy (ModelUnavailable -> HTTP 503 z komunikatem, co uruchomić).
+    inline: tu działa LLM czyszczący; worker: ten sam model w ai.worker (ta sama Ollama). Do tego model agenta,
+    który po ocenie robi odprawę dla operatora (agent_hook). fallback (plan B) nie sprawdza niczego."""
+    if mode == "fallback":
+        return
+    require_model()
+    if agent_hook.enabled():
+        agent_hook.require_agent_model()
 
 
 def start_call(audio=None):
@@ -111,10 +116,11 @@ def start_analyze(incident_id):
     if not inc["transcript"]:
         raise repo.RuleViolation("zgłoszenie nie ma jeszcze treści rozmowy")
     mode = _mode()
-    if mode == "worker":
-        raise repo.RuleViolation("BHL_SIM_AI=worker: zgłoszenie oceni ai.worker")
     _preflight(mode)
     job = _new_job("analyze", incident_id=incident_id)
+    if mode == "worker":                                          # ocenę (i odprawę agenta) zrobi ai.worker przez API
+        job.update(state="done", step="czeka na ai.worker")
+        return dict(job)
     return _spawn(job, _analyze, incident_id, mode)
 
 
@@ -171,7 +177,10 @@ def _analyze(job, iid, mode="inline"):
     out = repo.evaluate_with_rules(iid, payload["summary"], payload["fields"], payload["labels"], actor=engine)
     if payload.get("short"):
         repo.update_field(iid, "short", payload["short"], "ai", out["version"], engine)
-    job["step"] = "gotowe"
+    if agent_hook.enabled():
+        job["step"] = "agent: odprawa dla operatora (w tle)"
+        agent_hook.brief(iid)                                     # w tle: wynik w dzienniku i w panelu zgłoszenia
+    job["step"] = "gotowe, agent przygotowuje odprawę" if agent_hook.enabled() else "gotowe"
 
 
 def _streets():

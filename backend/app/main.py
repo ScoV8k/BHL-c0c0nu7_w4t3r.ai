@@ -8,7 +8,7 @@ from fastapi import Depends, FastAPI, WebSocket, WebSocketDisconnect, Request
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field
-from . import auth, db, repo, simulation
+from . import agent_hook, auth, db, repo, simulation
 from .auth import Principal
 
 # Błędy domenowe -> kod HTTP. ApprovalRequired przed RuleViolation (podklasa).
@@ -226,7 +226,10 @@ def evaluate(incident_id: int, b: EvaluateIn, p: Principal = Depends(auth.princi
     uruchamia silnik reguł i (scenariusze 1-3) powiadamia wolontariuszy. Odpowiedź ma wtedy też `rules` i `notified`."""
     actor = p.actor(b.actor)
     if b.result is None and b.labels:
-        return repo.evaluate_with_rules(incident_id, b.summary, b.fields, b.labels, actor)
+        out = repo.evaluate_with_rules(incident_id, b.summary, b.fields, b.labels, actor)
+        if not p.is_operator and not str(actor).startswith("operator"):
+            agent_hook.brief(incident_id)          # potok (ai.worker) ocenił zgłoszenie: agent robi odprawę w tle
+        return out
     return repo.evaluate_incident(incident_id, b.summary, b.fields, b.labels, b.result, actor)
 
 
