@@ -6,7 +6,7 @@ kroków i odpowiada po polsku. Model decyduje, kod pilnuje reguł: walidacja arg
 przed groźnymi akcjami, audyt każdego wywołania.
 
 **Stan:** pętla, walidacja, zgody, kanały i testy działają. Narzędzia to **mocki** (stałe dane w słowniku bazy),
-poza `classify_report`, które woła prawdziwy basal-omni. ACP (JetBrains Air) jeszcze nie jest podpięte.
+poza `classify_report`, które woła prawdziwy basal-omni. ACP (JetBrains Air) działa: `python -m agent --acp`.
 
 ## Szybki start
 ```
@@ -62,18 +62,46 @@ nie zależą od danych mocków poza `MOCK_INCIDENTS` (14 i 15).
 Nowe narzędzie: funkcja + `Tool(name, description, parameters, handler, needs_approval)` w `DISPATCHER_TOOLS` albo
 `VOLUNTEER_TOOLS`, test w `tests/test_agent.py`. Opis i schemat po angielsku, krótko: model 9B myli się przy długich listach.
 
+## ACP / JetBrains Air
+`agent/acp_server.py`: serwer ACP (protokół v1, JSON-RPC rozdzielany nowymi liniami) na stdio, bez zewnętrznego SDK.
+stdout niesie tylko ramki protokołu; `sys.stdout` jest przekierowany na stderr, więc `print` w narzędziach go nie zepsuje.
+
+Podłączenie: skopiuj `agent/acp.example.json` do `~/.jetbrains/acp.json` (albo dopisz wpis do `agent_servers`),
+popraw ścieżki absolutne, zrestartuj Air i wybierz agenta „Dyspozytor 112” w czacie agenta.
+
+| ACP | Agent |
+|---|---|
+| `initialize`, `session/new` | sesja = kanał `dispatcher` z historią (ostatnie 20 wiadomości) |
+| `session/prompt` | `Agent.run(tekst, history)` w wątku roboczym; odpowiedź jako `agent_message_chunk` |
+| `session/update` `tool_call` / `tool_call_update` | każde wywołanie narzędzia jako karta w Air (`on_tool_start`, `audit`) |
+| `session/request_permission` | `approve` dla `dispatch_units`, `edit_dispatch`, `close_incident`: tylko „Zatwierdź” = zgoda |
+| `session/cancel` | `should_stop` przerywa pętlę; otwarte pytanie o zgodę = odmowa; `stopReason: cancelled` |
+| `stopReason` | `end_turn`, `max_turn_requests` (limit kroków), `cancelled` |
+
+Audyt: stderr zawsze; gdy ustawione `BHL_API` (np. `http://127.0.0.1:8001`), także `POST /audit` z `X-Role: agent`
+(i `X-Token: $BHL_AGENT_TOKEN`, jeśli ustawiony). Uwaga: basal i uvicorn domyślnie chcą portu 8000, uruchom backend na innym.
+Kanał wolontariuszy nie idzie przez ACP (to SMS).
+
+Test ręczny bez Air:
+```
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1}}' \
+  '{"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/tmp","mcpServers":[]}}' | .venv/bin/python -m agent --acp
+```
+
 ## Konfiguracja
 | Zmienna | Domyślnie |
 |---|---|
 | `AGENT_MODEL` | `Qwen-9B-uncensored:latest` |
 | `OLLAMA_URL` | `http://127.0.0.1:11434` |
 | `BASAL_URL` | `http://127.0.0.1:8000` (dla `classify_report`) |
+| `BHL_API` | brak (audyt ACP przez `POST /audit` wyłączony) |
+| `BHL_AGENT_TOKEN` | brak (tryb dev backendu) |
 
 `think` jest wyłączone (szybciej). Model zostaje w pamięci 30 min po ostatnim zapytaniu (`keep_alive`).
 
 ## Testy
 ```
-.venv/bin/python -m pytest agent -q            # 25 testów jednostkowych, bez sieci (skryptowany FakeLLM)
+.venv/bin/python -m pytest agent -q            # 33 testy jednostkowe (w tym ACP przez pipe), bez sieci (skryptowany FakeLLM)
 .venv/bin/python -m pytest agent -q -m live    # 4 testy na prawdziwym modelu (i basal), ~1,5 min
 ```
 Jednostkowe sprawdzają wejście do modelu (wiadomości, schematy narzędzi, format zapytania do Ollamy) i wyjście
@@ -95,5 +123,4 @@ a w kanale wolontariusza odpowiadał na "TAK" bez wywołania narzędzia.
 
 ## Dalej (poza zakresem teraz)
 - Prawdziwe narzędzia przez API backendu (mapowanie etykiet EN → PL).
-- ACP przez stdio dla JetBrains Air: JSON-RPC na stdout, logi na stderr, `approve` = `session/request_permission`.
-- `audit` = `POST /audit`.
+- Decyzja R3 (`docs/DECISIONS.md`): przy włączonych tokenach zatwierdzony w Air `dispatch`/`close` musi pójść z tokenem operatora.

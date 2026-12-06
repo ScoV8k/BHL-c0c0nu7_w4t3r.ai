@@ -1,0 +1,15 @@
+{
+  "agent_servers": {
+    "Dyspozytor 112": {
+      "command": "/Users/marcin/Workspace/BHL-c0c0nu7_w4t3r.ai/.venv/bin/python",
+      "args": ["-m", "agent", "--acp"],
+      "env": {
+        "PYTHONPATH": "/Users/marcin/Workspace/BHL-c0c0nu7_w4t3r.ai",
+        "AGENT_MODEL": "Qwen-9B-uncensored:latest",
+        "OLLAMA_URL": "http://127.0.0.1:11434",
+        "BASAL_URL": "http://127.0.0.1:8010",
+        "BHL_API": ""
+      }
+    }
+  }
+}

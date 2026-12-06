@@ -46,6 +46,7 @@ class ToolCallRecord:
     arguments: dict
     status: str  # ok | error | denied | invalid | unknown_tool
     result: object = None
+    call_id: str = ""  # stable id of this call within a run (ACP toolCallId)
 
 
 @dataclass
@@ -53,7 +54,7 @@ class AgentResult:
     reply: str
     tool_calls: list = field(default_factory=list)
     steps: int = 0
-    stop_reason: str = "answer"  # answer | max_steps
+    stop_reason: str = "answer"  # answer | max_steps | cancelled
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -62,7 +63,9 @@ class AgentResult:
 class Agent:
     def __init__(self, llm, channel: str = "dispatcher", approve: Callable[[str, dict], bool] = deny_all,
                  audit: Callable[[ToolCallRecord], None] | None = None, max_steps: int = 6,
-                 tools: list[Tool] | None = None):
+                 tools: list[Tool] | None = None,
+                 on_tool_start: Callable[[str, str, dict], None] | None = None,
+                 should_stop: Callable[[], bool] | None = None):
         if channel not in TOOLSETS:
             raise ValueError(f"unknown channel {channel!r}; use one of {list(TOOLSETS)}")
         self.llm = llm
@@ -71,6 +74,8 @@ class Agent:
         self.approve = approve
         self.audit = audit or (lambda rec: None)
         self.max_steps = max_steps
+        self.on_tool_start = on_tool_start or (lambda call_id, name, args: None)  # ACP: show the call before approval
+        self.should_stop = should_stop or (lambda: False)  # ACP: session/cancel
 
     def run(self, event: str, history: list[dict] | None = None) -> AgentResult:
         messages = [{"role": "system", "content": PROMPTS[self.channel]}, *(history or []),
@@ -78,6 +83,10 @@ class Agent:
         schemas = [t.schema() for t in self.tools.values()]
         result = AgentResult(reply="")
         for step in range(1, self.max_steps + 1):
+            if self.should_stop():
+                result.stop_reason = "cancelled"
+                result.reply = "Przerwano na prośbę operatora."
+                return result
             result.steps = step
             msg = self.llm.chat(messages, schemas)
             if not msg["tool_calls"]:
@@ -86,8 +95,11 @@ class Agent:
             messages.append({"role": "assistant", "content": msg["content"],
                              "tool_calls": [{"function": {"name": c["name"], "arguments": c["arguments"]}}
                                             for c in msg["tool_calls"]]})
-            for call in msg["tool_calls"]:
+            for i, call in enumerate(msg["tool_calls"]):
+                call_id = f"call_{step}_{i}"
+                self.on_tool_start(call_id, call["name"], call["arguments"])
                 rec = self._execute(call["name"], call["arguments"])
+                rec.call_id = call_id
                 result.tool_calls.append(rec)
                 self.audit(rec)
                 payload = rec.result if rec.status == "ok" else {"error": rec.result, "status": rec.status}
