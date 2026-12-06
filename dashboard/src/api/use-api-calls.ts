@@ -5,7 +5,6 @@
 import * as React from "react"
 
 import { actions } from "@/api/actions"
-import { stepFromTranscript } from "@/sim/keyword-labels"
 import { SCENES, type Scene, type SceneStep } from "@/sim/scenes"
 
 const CHUNK_EVERY_MS = 3000
@@ -35,7 +34,6 @@ export function useApiCalls({
 }) {
   // Rozmowy w toku (baza nie ma pojęcia "trwającej rozmowy"): id -> czy wpisywana ręcznie.
   const [active, setActive] = React.useState<Record<number, boolean>>({})
-  const transcripts = React.useRef<Record<number, string[]>>({})
   const queue = React.useRef<Record<number, Promise<unknown>>>({})
   const timers = React.useRef<number[]>([])
   React.useEffect(() => () => timers.current.forEach(clearTimeout), [])
@@ -84,24 +82,18 @@ export function useApiCalls({
     }
   }
 
-  // Rozmowa wpisywana ręcznie: zgłoszenie powstaje przy pierwszym fragmencie (panel "Nowa rozmowa").
+  // Rozmowa wpisywana ręcznie: zgłoszenie powstaje przy pierwszym fragmencie (panel "Nowa rozmowa"). Tu tylko zapis
+  // fragmentów; ocenę robią modele w backendzie po zakończeniu rozmowy (POST /incidents/{id}/analyze, w App).
   const startManual = async (firstText: string) => {
     try {
-      const t = [firstText.trim()]
-      const { incident_id: id } = await actions.ingest(t[0])
-      transcripts.current[id] = t
+      const { incident_id: id } = await actions.ingest(firstText.trim())
       setActive((a) => ({ ...a, [id]: true }))
       onStart(id)
-      enqueue(id, () => applyStep(id, stepFromTranscript(t), true))
     } catch (e) {
       fail(e)
     }
   }
-  const say = (id: number, text: string) => {
-    const t = [...(transcripts.current[id] ?? []), text.trim()]
-    transcripts.current[id] = t
-    enqueue(id, () => applyStep(id, stepFromTranscript(t)))
-  }
+  const say = (id: number, text: string) => enqueue(id, () => actions.ingest(text.trim(), id))
 
   return { active, start, startManual, say, hangUp: end, scenes: SCENES }
 }

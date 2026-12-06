@@ -16,3 +16,25 @@ def pytest_collection_modifyitems(config, items):
         for item in items:
             if "live" in item.keywords:
                 item.add_marker(skip)
+
+
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def backend(tmp_path, monkeypatch):
+    """Agent tools call the backend API: every test gets a seeded DB (seed=42) behind a TestClient."""
+    monkeypatch.setenv("BHL_EXPIRE_LOOP", "0")
+    monkeypatch.setenv("BHL_AGENT", "0")       # no briefing threads from evaluate inside tool tests
+    from fastapi.testclient import TestClient
+
+    from agent import api
+    from backend import seed
+    from backend.app import db
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "agent.db")
+    db.init()
+    seed.run(seed=42, reset=True)
+    from backend.app.main import app
+    api.set_client(TestClient(app))
+    yield
+    api.set_client(None)

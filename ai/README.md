@@ -405,3 +405,9 @@ Co poprawiło wynik:
 - **Stan rozmów jest w pamięci procesu.** Restart gubi trwające rozmowy, ale transkrypcja zostaje w bazie (`transcript_chunks`), więc można ją odtworzyć.
 - **Brak rozróżnienia rozmówców.** Whisper go nie daje. Prompt każe traktować pytania jako dyspozytora, a odpowiedzi jako zgłaszającego. Polecenia dyspozytora i tak trafiają do streszczeń; reguła w prompcie nie pomogła (patrz test na rozmowach zespołu).
 - **Lista halucynacji Whispera jest ręczna.** Nowe frazy dopisz do `HALLUCINATIONS` w `precleaner.py`.
+
+## Zapis do backendu i uruchamianie w tle (K1)
+- `ai.backend_io.send_evaluation()` wysyła wynik na `POST /incidents/{id}/evaluate` (bez `result`: priorytet, ETA i scenariusz liczy backend). `process_incident()` = pobranie rozmowy + potok + zapis.
+- Token: nagłówki `X-Role: agent` i `X-Token` z `BHL_AGENT_TOKEN` (te same zmienne co backend). Bez tokenu w env działa tryb deweloperski backendu. Błąd HTTP (401, 422) podnosi wyjątek, nie jest połykany.
+- `python -m ai.cli --incident 14 --api http://localhost:8000 --send` zapisuje wynik jednego zgłoszenia.
+- `python -m ai.worker --api http://localhost:8000 [--basal]` działa w tle: co 3 s sprawdza zgłoszenia i przetwarza te z nową treścią, gdy przez cykl nic nie dochodziło (rozmowa ucichła albo przyszedł SMS). Zamknięte pomija, błąd jednego zgłoszenia nie zatrzymuje pozostałych (ponowi w następnym cyklu), zgłoszeń z istniejącym streszczeniem nie liczy od nowa po restarcie.

@@ -8,11 +8,12 @@ from fastapi import Depends, FastAPI, WebSocket, WebSocketDisconnect, Request
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field
-from . import auth, db, repo
+from . import agent_hook, auth, db, repo, simulation
 from .auth import Principal
 
 # Błędy domenowe -> kod HTTP. ApprovalRequired przed RuleViolation (podklasa).
-ERROR_STATUS = [(repo.NotFound, 404), (repo.ApprovalRequired, 403), (repo.RuleViolation, 422), (repo.Conflict, 409)]
+ERROR_STATUS = [(repo.NotFound, 404), (repo.ApprovalRequired, 403), (repo.RuleViolation, 422), (repo.Conflict, 409),
+                (simulation.ModelUnavailable, 503)]          # brak modelu w Ollamie: komunikat dla dyspozytora
 # nazwa funkcji endpointu -> nazwa operacji w audycie (jak w repo)
 AUDIT_ACTION = {"patch_incident": "update_incident_field", "dispatch": "dispatch_units", "close": "close_incident",
                 "cancel": "cancel_incident", "patch_unit": "edit_dispatch", "evaluate": "evaluate_incident",
@@ -225,7 +226,10 @@ def evaluate(incident_id: int, b: EvaluateIn, p: Principal = Depends(auth.princi
     uruchamia silnik reguł i (scenariusze 1-3) powiadamia wolontariuszy. Odpowiedź ma wtedy też `rules` i `notified`."""
     actor = p.actor(b.actor)
     if b.result is None and b.labels:
-        return repo.evaluate_with_rules(incident_id, b.summary, b.fields, b.labels, actor)
+        out = repo.evaluate_with_rules(incident_id, b.summary, b.fields, b.labels, actor)
+        if not p.is_operator and not str(actor).startswith("operator"):
+            agent_hook.brief(incident_id)          # potok (ai.worker) ocenił zgłoszenie: agent robi odprawę w tle
+        return out
     return repo.evaluate_incident(incident_id, b.summary, b.fields, b.labels, b.result, actor)
 
 
@@ -295,6 +299,43 @@ def simulation_load(b: LoadIn, p: Principal = Depends(auth.operator_only)):
     """Przycisk "zwiększ obciążenie" (scena C): zajmuje wolne jednostki typu `type` na `busy_min` minut (symulacja);
     action=reset zwalnia tylko sztucznie zajęte. Potem POST /incidents/{id}/reevaluate."""
     return repo.set_load(b.action, b.type, b.busy_min, p.actor(b.actor))
+
+
+class SimCallIn(BaseModel):
+    audio: Optional[str] = None                   # nazwa pliku z data/audio; brak = losowy
+
+
+class SimVolunteerIn(BaseModel):
+    task: bool = True                             # po rejestracji: zadanie (powiadomienie, TAK, KONIEC)
+
+
+@app.get("/simulation/audio", dependencies=[Depends(auth.principal)])
+def simulation_audio():
+    return {"files": simulation.list_audio()}
+
+
+@app.post("/simulation/call", dependencies=[Depends(auth.operator_only)])
+def simulation_call(b: SimCallIn):
+    """Przycisk "Nowe zgłoszenie z nagrania": Whisper na pliku audio -> potok AI -> reguły (w tle). Zwraca zadanie."""
+    return simulation.start_call(b.audio)
+
+
+@app.post("/simulation/volunteer", dependencies=[Depends(auth.operator_only)])
+def simulation_volunteer(b: SimVolunteerIn):
+    """Przycisk "Rozmowa z wolontariuszem": zmockowana rejestracja SMS i jedno zadanie (w tle). Zwraca zadanie."""
+    return simulation.start_volunteer(b.task)
+
+
+@app.post("/incidents/{incident_id}/analyze", dependencies=[Depends(auth.operator_only)])
+def analyze(incident_id: int):
+    """Potok AI (LLM czyszczący + basal-omni albo etykiety z LLM) na całej rozmowie, potem reguły (w tle).
+    Brak modelu w Ollamie: 503 z komunikatem. Stan: GET /simulation/jobs/{id}."""
+    return simulation.start_analyze(incident_id)
+
+
+@app.get("/simulation/jobs/{job_id}", dependencies=[Depends(auth.principal)])
+def simulation_job(job_id: str):
+    return simulation.get_job(job_id)
 
 
 # ---- wolontariusze

@@ -1,9 +1,7 @@
 import * as React from "react"
 import {
-  BoxesIcon,
   MapIcon,
   TableIcon,
-  MessageSquareIcon,
   Settings2Icon,
   SirenIcon,
   UsersIcon,
@@ -20,23 +18,16 @@ const VIEWS: { view: View; label: string; icon: React.ComponentType<{ className?
   { view: "mapa", label: "Mapa", icon: MapIcon },
   { view: "wolontariusze", label: "Wolontariusze", icon: UsersIcon },
 ]
-// Miejsce na kolejne widoki (jeszcze nie działają).
-const LATER = [
-  { label: "Zasoby i jednostki (wkrótce)", icon: BoxesIcon },
-  { label: "SMS (wkrótce)", icon: MessageSquareIcon },
-]
 
 function RailButton({
   label,
   icon: Icon,
   active,
-  disabled,
   onClick,
 }: {
   label: string
   icon: React.ComponentType<{ className?: string }>
   active?: boolean
-  disabled?: boolean
   onClick?: () => void
 }) {
   return (
@@ -46,11 +37,9 @@ function RailButton({
           type="button"
           aria-label={label}
           aria-current={active ? "page" : undefined}
-          onClick={disabled ? undefined : onClick}
-          aria-disabled={disabled || undefined}
+          onClick={onClick}
           className={cn(
             "relative flex h-14 w-full items-center justify-center text-muted-foreground transition-colors hover:text-foreground",
-            disabled && "cursor-default opacity-40 hover:text-muted-foreground",
             active && "bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-400 before:absolute before:inset-y-0 before:left-0 before:w-1 before:bg-red-600",
           )}
         >
@@ -84,10 +73,6 @@ export function IconRail({ view, onViewChange }: { view: View; onViewChange: (v:
             active={view === v.view}
             onClick={() => onViewChange(v.view)}
           />
-        ))}
-        <div className="mx-4 my-1 border-t" />
-        {LATER.map((item) => (
-          <RailButton key={item.label} {...item} disabled />
         ))}
       </div>
       <div className="mt-auto">

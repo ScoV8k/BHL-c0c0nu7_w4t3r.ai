@@ -1,4 +1,4 @@
-import { ChevronDownIcon, PhoneCallIcon, PhoneIncomingIcon, TrendingUpIcon, Undo2Icon } from "lucide-react"
+import { ChevronDownIcon, FileAudioIcon, LoaderIcon, PhoneCallIcon, PhoneIncomingIcon, TrendingUpIcon, Undo2Icon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -12,24 +12,47 @@ import {
 import type { Scene } from "@/sim/scenes"
 
 // Sterowanie demo: rozmowa ze skryptu sceny i obciążenie floty (scena C).
+// Tryb bazy (onRecordedCall): "Z nagrania" losuje plik z data/audio i puszcza go przez cały workflow
+// (Whisper -> modele -> reguły -> wolontariusze -> agent); konkretne nagranie w menu "Symuluj rozmowę".
 export function DemoControls({
   scenes,
   onCall,
   onManualCall,
   overloaded,
   onToggleLoad,
+  audioFiles = [],
+  onRecordedCall,
+  busy = false,
 }: {
   scenes: Scene[]
   onCall: (id: Scene["id"]) => void
   onManualCall: () => void
   overloaded: boolean
   onToggleLoad: () => void
+  audioFiles?: string[]
+  onRecordedCall?: (audio?: string) => void
+  busy?: boolean
 }) {
   return (
     <div className="flex items-center gap-2">
-      <Button size="sm" onClick={onManualCall} title="Rozmowa 112 wpisywana ręcznie: każda linijka to fragment z Whispera. Etykiety ze słów kluczowych, reguły liczy symulator (zastępstwo potoku AI).">
+      <Button size="sm" onClick={onManualCall} title="Rozmowa 112 na żywo: mikrofon → Whisper → potok AI (albo tekst wpisany ręcznie, gdy nie ma mikrofonu)">
         <PhoneCallIcon /> Nowa rozmowa
       </Button>
+      {onRecordedCall && (
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => onRecordedCall()}
+          disabled={busy || audioFiles.length === 0}
+          title={
+            audioFiles.length === 0
+              ? "Brak nagrań w data/audio (python data/scripts/make_demo_audio.py)"
+              : "Losowe nagranie rozmowy 112 przez cały workflow: Whisper -> modele w Ollamie -> reguły -> agent. Bez modelu: komunikat o błędzie."
+          }
+        >
+          {busy ? <LoaderIcon className="animate-spin" /> : <FileAudioIcon />} Z nagrania
+        </Button>
+      )}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button size="sm" variant="outline">
@@ -37,6 +60,20 @@ export function DemoControls({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-80">
+          {onRecordedCall && (
+            <>
+              <DropdownMenuLabel className="flex flex-col gap-0.5">
+                Nagranie rozmowy (Whisper i potok AI)
+                <span className="text-xs font-normal text-muted-foreground">Pliki z data/audio, przez cały workflow w backendzie.</span>
+              </DropdownMenuLabel>
+              {audioFiles.map((f) => (
+                <DropdownMenuItem key={f} disabled={busy} onSelect={() => onRecordedCall(f)}>
+                  <FileAudioIcon /> {f}
+                </DropdownMenuItem>
+              ))}
+              <DropdownMenuSeparator />
+            </>
+          )}
           <DropdownMenuLabel className="flex flex-col gap-0.5">
             Rozmowa demo (dane symulowane)
             <span className="text-xs font-normal text-muted-foreground">
