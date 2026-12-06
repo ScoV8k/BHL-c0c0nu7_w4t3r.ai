@@ -4,10 +4,11 @@ Cała logika i reguły są w repo.py; tu tylko walidacja wejścia i mapowanie b�
   NotFound -> 404, RuleViolation -> 422, ApprovalRequired -> 403, Conflict (wersja) -> 409."""
 import asyncio
 from typing import Any, Optional
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request
+from fastapi import Depends, FastAPI, WebSocket, WebSocketDisconnect, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
-from . import db, repo
+from . import auth, db, repo
+from .auth import Principal
 
 app = FastAPI(title="c0c0nu7_w4t3r.ai")
 db.init()
@@ -120,8 +121,8 @@ def llm_input(incident_id: int):
 
 
 @app.post("/incidents/{incident_id}/evaluate")
-def evaluate(incident_id: int, b: EvaluateIn):
-    return repo.evaluate_incident(incident_id, b.summary, b.fields, b.labels, b.result, b.actor)
+def evaluate(incident_id: int, b: EvaluateIn, p: Principal = Depends(auth.principal)):
+    return repo.evaluate_incident(incident_id, b.summary, b.fields, b.labels, b.result, p.actor(b.actor))
 
 
 # ---- zgłoszenia
@@ -136,31 +137,34 @@ def incident(incident_id: int):
 
 
 @app.patch("/incidents/{incident_id}")
-def patch_incident(incident_id: int, b: PatchIn):
-    return repo.update_field(incident_id, b.field, b.value, b.source, b.version, b.author)
+def patch_incident(incident_id: int, b: PatchIn, p: Principal = Depends(auth.principal)):
+    source, rejected = p.source(b.source)
+    if rejected:
+        raise repo.ApprovalRequired("source=operator wymaga tokenu operatora")
+    return repo.update_field(incident_id, b.field, b.value, source, b.version, p.actor(b.author))
 
 
 @app.post("/incidents/{incident_id}/cancel")
-def cancel(incident_id: int, b: CancelIn):
-    repo.cancel_incident(incident_id, b.reason, b.actor)
+def cancel(incident_id: int, b: CancelIn, p: Principal = Depends(auth.principal)):
+    repo.cancel_incident(incident_id, b.reason, p.actor(b.actor))
     return {"ok": True}
 
 
 @app.post("/incidents/{incident_id}/close")
-def close(incident_id: int, b: CloseIn):
-    repo.close_incident(incident_id, b.actor, b.approved_by)
+def close(incident_id: int, b: CloseIn, p: Principal = Depends(auth.principal)):
+    repo.close_incident(incident_id, p.actor(b.actor), p.approver(b.approved_by))
     return {"ok": True}
 
 
 @app.post("/incidents/{incident_id}/volunteers/pause")
-def pause(incident_id: int, b: PauseIn):
-    repo.set_volunteers_paused(incident_id, b.paused, b.author)
+def pause(incident_id: int, b: PauseIn, p: Principal = Depends(auth.principal)):
+    repo.set_volunteers_paused(incident_id, b.paused, p.actor(b.author))
     return {"ok": True}
 
 
 @app.post("/incidents/{incident_id}/dispatch")
-def dispatch(incident_id: int, b: DispatchIn):
-    repo.dispatch_units(incident_id, b.unit_ids, b.approved_by, b.actor)
+def dispatch(incident_id: int, b: DispatchIn, p: Principal = Depends(auth.principal)):
+    repo.dispatch_units(incident_id, b.unit_ids, p.approver(b.approved_by), p.actor(b.actor))
     return {"ok": True}
 
 
@@ -171,8 +175,8 @@ def resources():
 
 
 @app.patch("/units/{unit_id}")
-def patch_unit(unit_id: int, b: UnitPatchIn):
-    repo.edit_dispatch(unit_id, b.actor, b.status, b.incident_id, b.free_at, b.lat, b.lon, b.approved_by)
+def patch_unit(unit_id: int, b: UnitPatchIn, p: Principal = Depends(auth.principal)):
+    repo.edit_dispatch(unit_id, p.actor(b.actor), b.status, b.incident_id, b.free_at, b.lat, b.lon, p.approver(b.approved_by))
     return {"ok": True}
 
 
@@ -197,28 +201,29 @@ def volunteer(volunteer_id: int):
 
 
 @app.patch("/volunteers/{volunteer_id}")
-def patch_volunteer(volunteer_id: int, b: VolunteerPatchIn):
-    repo.update_volunteer_profile(volunteer_id, b.actor, **b.fields)
+def patch_volunteer(volunteer_id: int, b: VolunteerPatchIn, p: Principal = Depends(auth.principal)):
+    repo.update_volunteer_profile(volunteer_id, p.actor(b.actor), **b.fields)
     return {"ok": True}
 
 
 @app.post("/volunteers/{volunteer_id}/consent")
-def consent(volunteer_id: int, actor: str = "agent"):
-    repo.record_consent(volunteer_id, actor)
+def consent(volunteer_id: int, actor: str = "agent", p: Principal = Depends(auth.principal)):
+    repo.record_consent(volunteer_id, p.actor(actor))
     return {"ok": True}
 
 
 @app.post("/volunteers/{volunteer_id}/activate")
-def activate(volunteer_id: int, actor: str = "agent"):
-    repo.activate_volunteer(volunteer_id, actor)
+def activate(volunteer_id: int, actor: str = "agent", p: Principal = Depends(auth.principal)):
+    repo.activate_volunteer(volunteer_id, p.actor(actor))
     return {"ok": True}
 
 
 @app.post("/incidents/{incident_id}/volunteers/notify")
-def notify(incident_id: int, b: NotifyIn):
+def notify(incident_id: int, b: NotifyIn, p: Principal = Depends(auth.principal)):
+    actor = p.actor(b.actor)
     if b.volunteer_ids is not None:
-        return {"notified": repo.notify_volunteers(incident_id, b.volunteer_ids, b.actor)}
-    return {"notified": repo.fill_incident(incident_id, b.actor, auto=False)}
+        return {"notified": repo.notify_volunteers(incident_id, b.volunteer_ids, actor)}
+    return {"notified": repo.fill_incident(incident_id, actor, auto=False)}
 
 
 @app.get("/incidents/{incident_id}/assignments")
@@ -227,8 +232,8 @@ def assignments(incident_id: int, status: Optional[str] = None):
 
 
 @app.post("/assignments/{assignment_id}/start")
-def start(assignment_id: int, actor: str = "system"):
-    repo.start_assignment(assignment_id, actor)
+def start(assignment_id: int, actor: str = "system", p: Principal = Depends(auth.principal)):
+    repo.start_assignment(assignment_id, p.actor(actor))
     return {"ok": True}
 
 
@@ -256,9 +261,9 @@ def audit(limit: int = 100, action: Optional[str] = None, since_id: int = 0):
 
 
 @app.post("/audit")
-def audit_tool_call(b: ToolCallIn):
+def audit_tool_call(b: ToolCallIn, p: Principal = Depends(auth.principal)):
     """Agent zgłasza wywołania narzędzi tylko do odczytu (zapisy loguje sama warstwa repo)."""
-    repo.log_tool_call(b.actor, b.action, b.args, b.result, b.reason)
+    repo.log_tool_call(p.actor(b.actor), b.action, b.args, b.result, b.reason)
     return {"ok": True}
 
 

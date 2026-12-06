@@ -7,3 +7,7 @@ data/*.db
 data/audio/*
 !data/audio/.gitkeep
 claude.md
+# review-branch: lokalna specyfikacja do review (nie dla zespołu)
+.claude/skills/review-branch/references/project-spec.md
+# lokalne raporty z review (nie dla zespołu)
+docs/reviews/
