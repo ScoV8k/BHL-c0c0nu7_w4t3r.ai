@@ -145,3 +145,60 @@
 
 ### Zbiory danych
 - `data/eval/*.json`: 10 syntetycznych transkrypcji napisanych przez zespół (3 sceny demo z dokumentu architektury + trudne przypadki: poprawka adresu, brak adresu, halucynacje Whispera, wiele osób). Adresy to prawdziwe ulice Warszawy, zdarzenia są fikcyjne.
+
+- **Potok AI zapisuje wynik i działa w tle** (K1): `ai/worker.py` odpytuje backend (polling co 3 s, prosto i bez zmian w backendzie) zamiast webhooka. Jedna ścieżka zapisu: wynik idzie przez `POST /incidents/{id}/evaluate` z tokenem agenta. Powód pollingu: nie dotykamy backendu ani Whispera, a opóźnienie 3-6 s jest pomijalne wobec czasu LLM.
+
+## Rozmowa nagrywana na żywo podczas pokazu (2026-12-06)
+- Dashboard nagrywa mikrofon w przeglądarce (Web Audio), tnie mowę na fragmenty przy pauzach (0,7 s ciszy, max 10 s)
+  i wysyła je jako PCM 16 kHz mono int16 do `whisper/live_server.py` (port 8001, proxy Vite `/whisper`).
+  Bez webm i ffmpeg: surowe próbki trafiają prosto do faster-whisper.
+- Serwer Whispera nie pisze do bazy sam: tekst idzie do `POST /ingest/transcript` (jedna ścieżka zapisu).
+  Pierwszy fragment zakłada zgłoszenie, cisza i halucynacje (`ai/precleaner.py`) niczego nie tworzą.
+- Etykiety i streszczenie liczy `ai.worker` (Ollama + basal-omni) w pauzach rozmowy, reguły i powiadomienia backend.
+  Dashboard pokazuje zgłoszenie jako „czeka na ocenę AI”, dopóki worker go nie oceni.
+- Tekst wpisany ręcznie i „Symuluj rozmowę” zostają jako zapas, gdy nie ma mikrofonu albo modeli.
+- Uruchomienie na pokaz: `python start_demo.py --reset` (backend :8000, Whisper :8001, basal-serve :8002, worker,
+  dashboard :5173; Ctrl+C zatrzymuje wszystko). Basal na 8002, bo basal-serve i backend domyślnie chcą 8000; worker
+  dostaje `BASAL_URL`. Skrypt wypisuje stan każdej części z przyczyną błędu. Mikrofon działa tylko pod `localhost`.
+
+## Demo workflow z dashboardu (branch feature/demo-workflow)
+- **„Nowe zgłoszenie” = nagranie przez cały workflow w backendzie**: `POST /simulation/call` losuje plik z `data/audio`, Whisper
+  (faster-whisper, `BHL_WHISPER_MODEL`, domyślnie small, CPU int8) oddaje segmenty na bieżąco jako fragmenty rozmowy, potem potok AI
+  i `evaluate_with_rules` (geokoder, ETA, reguły, wolontariusze). Zadanie w wątku w tle, stan w `GET /simulation/jobs/{id}`.
+- **Najpierw modele, bez cichego zastępstwa.** Przed startem backend sprawdza w Ollamie (`/api/tags`), czy jest `CLEANER_MODEL`
+  (`ai/health.py`). Brak serwera albo modelu = HTTP 503 z komunikatem („Uruchom: ollama pull …”), Whisper nawet nie rusza.
+  Gdy model zniknie w trakcie, zgłoszenie zostaje „czeka na ocenę AI”, a zadanie kończy się błędem z tym samym komunikatem.
+- **Etykiety**: basal-omni, gdy ustawiony `BASAL_URL` (domyślny port basala 8000 koliduje z API). Bez basala ten sam LLM
+  z wymuszonym JSON-em (`ai.basal.OllamaLabels` → `basal.classify._ollama`), jak przewiduje CLAUDE.md; pewność 0.5, więc reguły liczą
+  zachowawczo, a operator widzi „do sprawdzenia”. Aktor zapisu mówi, skąd ocena: `ai:basal`, `ai:llm`, `keywords`; panel pokazuje to
+  w nagłówkach (żaden skrypt ani heurystyka nie jest podpisana jako basal-omni).
+- **Rozmowa wpisywana ręcznie** też idzie przez modele: dashboard zapisuje tylko fragmenty, a „Zakończ rozmowę” woła
+  `POST /incidents/{id}/analyze` (wcześniej etykiety liczyła przeglądarka ze słów kluczowych). Sceny skryptowe A/B/C zostają jako
+  jawna symulacja (aktor `symulator`, w panelu „skrypt demo, nie model”).
+- **Plan B tylko jawnie**: `BHL_SIM_AI=fallback` → przy braku modelu `ai/fallback.py` (słowa kluczowe), aktor `keywords`, wszystkie
+  pewności < 0.6. `BHL_SIM_AI=worker` → tylko Whisper, ocenę robi `ai.worker` (nie łączyć z trybem domyślnym).
+- **Nagrania demo**: `data/scripts/make_demo_audio.py` czyta linie D:/Z: z `rozmowy_testowe.txt` systemowym TTS (Windows: Paulina,
+  macOS: `say -v Zosia`). Prawdziwe nagrania zespołu o tych samych nazwach mają pierwszeństwo.
+- **Rozmowa z wolontariuszem** (`POST /simulation/volunteer`): quiz to skrypt jednej z 4 gotowych person (backend nie prowadzi quizu SMS),
+  pozycja = środek dzielnicy z odpowiedzi otwartej. Zadanie dostaje tylko wtedy, gdy przechodzi normalny filtr `repo.find_volunteers`
+  (zasięg, umiejętności, wolny); inaczej kończy na rejestracji i mówi dlaczego. START, TAK i KONIEC idą przez prawdziwe `repo.handle_sms`.
+- Wolontariusze z seeda mają gotowy profil z quizu (odpowiedzi, rejon, ograniczenia).
+- `requirements.txt`: `uvicorn[standard]` (bez biblioteki websocket `/ws` zwraca 404). `vite.config.ts`: `BHL_API_URL` zmienia adres backendu.
+
+## Agent w przebiegu zgłoszenia (2026-12-06)
+- **Narzędzia agenta wołają API backendu** (`agent/api.py`, `BHL_API`, domyślnie `http://127.0.0.1:8000`, nagłówki `X-Role: agent`
+  i `X-Token` z `BHL_AGENT_TOKEN`). Mocki usunięte; nazwy, argumenty i schematy narzędzi bez zmian. Zapis tylko przez wąskie endpointy
+  (jedna ścieżka zapisu z dashboardem), błędy API wracają do modelu jako treść (np. „422 scenariusz nie przewiduje wolontariuszy”,
+  409 przy nieaktualnej wersji z `current_version`). Liczniki jednostek z `GET /resources` (widok w bazie).
+- **Odprawa po ocenie** (`backend/app/agent_hook.py`): po `evaluate_with_rules` (wywołanym w symulacji albo przez `POST /evaluate` z etykietami
+  z workera, nie od operatora) agent dostaje `new_incident_event` i w wątku w tle sam wybiera narzędzia (limit 6 kroków). Dziennik:
+  `agent_briefing_start`, `agent_tool` przy każdym wywołaniu, `agent_briefing` z odpowiedzią albo błędem. Panel zgłoszenia pokazuje
+  „Odprawa agenta” i propozycje groźnych akcji.
+- **Groźne akcje w odprawie zawsze odrzucone** (`deny_all`): agent może zaproponować wysłanie jednostek albo zamknięcie, ale decyduje
+  operator przyciskiem w dashboardzie. Zgoda w Air (ACP `session/request_permission`) to osobny kanał.
+- **Modele sprawdzane przed startem**: oprócz `CLEANER_MODEL` także `AGENT_MODEL` (domyślnie `Qwen-9B-uncensored:latest`, inny niż
+  `qwen3:4b`). Brak = 503 z komunikatem „ollama pull … (albo ustaw AGENT_MODEL)”. `BHL_AGENT=0` wyłącza odprawy (testy backendu).
+- **`start_demo.py`**: backend dostaje `BHL_SIM_AI=worker` (nagranie z dashboardu tylko transkrybuje, ocenia `ai.worker`, bez podwójnej
+  oceny) i `BHL_API`. Worker bez basala działa z `--llm-labels` (etykiety z LLM, „do sprawdzenia”); bez etykiet nie ma reguł ani odprawy.
+- **Ograniczenie**: w trybie z tokenami rola `agent` nie może podać `approved_by` (zgodnie z zasadą „zgoda człowieka”), więc
+  `dispatch_units` / `close_incident` agenta przejdą przez API dopiero, gdy zgodę przekaże operator (token operatora) — do zrobienia przy ACP.

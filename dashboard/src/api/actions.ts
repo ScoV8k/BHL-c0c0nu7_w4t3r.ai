@@ -14,6 +14,9 @@ export const actions = {
       wersja: i.version,
       author: source === "operator" ? OPERATOR : "symulator",
     }),
+  // Kilka pól pod rząd: każdy zapis podbija wersję, więc następny dostaje wersję z poprzedniej odpowiedzi.
+  patchOperator: (id: number, version: number, field: string, value: unknown) =>
+    api.patch<{ version: number }>(`/incidents/${id}`, { pole: field, wartosc: value, zrodlo: "operator", wersja: version, author: OPERATOR }),
   patchAt: (id: number, version: number, field: string, value: unknown) =>
     api.patch<{ version: number }>(`/incidents/${id}`, { pole: field, wartosc: value, zrodlo: "ai", wersja: version, author: "symulator" }),
   cancel: (id: number, reason: string) => api.post(`/incidents/${id}/cancel`, { reason, actor: OPERATOR }),
@@ -39,4 +42,24 @@ export const actions = {
   reevaluate: (id: number) => api.post(`/incidents/${id}/reevaluate?actor=${OPERATOR}`, {}),
   // "Zwiększ obciążenie" (scena C): backend zajmuje wolne karetki na czas symulacji; reset zwalnia tylko te.
   load: (action: "increase" | "reset") => api.post("/simulation/load", { action, type: "karetka", actor: OPERATOR }),
+  // Demo workflow: nagranie z data/audio -> Whisper -> potok AI -> reguły (backend, w tle). Brak nazwy = losowe.
+  audioFiles: () => api.get<{ files: string[] }>("/simulation/audio"),
+  simCall: (audio?: string) => api.post<SimJob>("/simulation/call", { audio: audio ?? null }),
+  // Zmockowana rozmowa SMS z nowym wolontariuszem: rejestracja, quiz, zadanie (TAK, KONIEC).
+  simVolunteer: (task = true) => api.post<SimJob>("/simulation/volunteer", { task }),
+  simJob: (id: string) => api.get<SimJob>(`/simulation/jobs/${id}`),
+  // Potok AI na całej rozmowie (LLM + basal / etykiety z LLM), potem reguły. Brak modelu w Ollamie = 503 z komunikatem.
+  analyze: (id: number) => api.post<SimJob>(`/incidents/${id}/analyze`),
+}
+
+export type SimJob = {
+  id: string
+  kind: "call" | "volunteer" | "analyze"
+  state: "running" | "done" | "error"
+  step: string
+  incident_id: number | null
+  volunteer_id: number | null
+  error: string | null
+  engine: string | null // ai:basal | ai:llm | keywords (plan B, tylko BHL_SIM_AI=fallback)
+  audio?: string
 }

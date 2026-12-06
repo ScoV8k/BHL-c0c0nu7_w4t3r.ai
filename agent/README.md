@@ -54,10 +54,10 @@ Kanał wolontariusza nie widzi narzędzi dyspozytorskich (nie trafiają do model
 Statusy w `tool_calls`: `ok`, `error` (wyjątek w narzędziu), `invalid` (złe argumenty), `denied` (brak zgody),
 `unknown_tool`. W każdym przypadku poza `ok` model dostaje opis błędu i może poprawić argumenty albo wyjaśnić problem.
 
-## Podmiana mocka na prawdziwe narzędzie
-Każdy mock w `tools.py` ma komentarz `# MOCK: <endpoint>` z `claude_database.md`. Zamień ciało funkcji na wywołanie
-API (np. `httpx.get(f"{API}/resources").json()`), zostawiając nazwę, argumenty i schemat. Testy jednostkowe agenta
-nie zależą od danych mocków poza `MOCK_INCIDENTS` (14 i 15).
+## Narzędzia a API
+Każdy handler w `tools.py` ma komentarz z endpointem, który woła. Backend pilnuje reguł (pola operatora, wersje, scenariusze, zgoda),
+a błąd API (`ApiError("422 ...")`) wraca do modelu jako wynik narzędzia ze statusem `error`. Testy agenta (`agent/tests`) stawiają
+bazę z `seed.py` i podpinają `TestClient` przez `api.set_client()`, więc sprawdzają prawdziwe zapisy.
 
 Nowe narzędzie: funkcja + `Tool(name, description, parameters, handler, needs_approval)` w `DISPATCHER_TOOLS` albo
 `VOLUNTEER_TOOLS`, test w `tests/test_agent.py`. Opis i schemat po angielsku, krótko: model 9B myli się przy długich listach.
@@ -92,6 +92,8 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocol
 | Zmienna | Domyślnie |
 |---|---|
 | `AGENT_MODEL` | `Qwen-9B-uncensored:latest` |
+| `BHL_API` | `http://127.0.0.1:8000` (backend dla narzędzi) |
+| `BHL_AGENT` | `1` (`0` = backend nie robi odprawy po ocenie) |
 | `OLLAMA_URL` | `http://127.0.0.1:11434` |
 | `BASAL_URL` | `http://127.0.0.1:8000` (dla `classify_report`) |
 | `BHL_API` | brak (audyt ACP przez `POST /audit` wyłączony) |
@@ -108,7 +110,7 @@ Jednostkowe sprawdzają wejście do modelu (wiadomości, schematy narzędzi, for
 (wywołania, statusy, odpowiedź, audyt, limit kroków, zgody, kanały, format etykiet basal). Live sprawdzają wybór
 narzędzi przez prawdziwy model; pomijane, gdy Ollama albo basal nie działa.
 
-## Wyniki na prawdziwym modelu (M4, Qwen 9B Q4)
+## Wyniki na prawdziwym modelu (M4, Qwen 9B Q4, jeszcze na mockach narzędzi)
 | Zdarzenie | Narzędzia | Czas |
 |---|---|---|
 | "Ile mamy teraz wolnych karetek?" | `get_resource_status` → "2 wolne karetki" | 8 s (29 s z ładowaniem modelu) |

@@ -88,6 +88,7 @@ export type Incident = {
   problem?: string // SMS PROBLEM od wolontariusza: zgłoszenie wraca do kolejki operatora
   noCandidates?: boolean // nikt wolny w zasięgu: decyzja operatora
   version?: number // wersja z bazy: PATCH z nieaktualną wersją backend odrzuca (409)
+  hasSummary?: boolean // streszczenie od LLM już jest (może przyjść przed kategoriami, np. gdy basal nie odpowiada)
   awaitingAi?: boolean // zgłoszenie bez wyniku potoku AI (brak etykiet): priorytet i scenariusz to jeszcze nie ocena
   extraLabels?: ExtraLabel[] // osie spoza 6 podstawowych (backend/config/labels.yaml), tylko do odczytu
 }

@@ -126,7 +126,12 @@ FALLBACK_SCHEMA = {
 }
 
 
-def _ollama(text: str) -> dict:
+def _ollama(text: str, model: str = "", url: str = "") -> dict:
+    """Plan z CLAUDE.md, gdy basal nie działa: ten sam LLM z wymuszonym JSON-em. Pewność FALLBACK_CONFIDENCE (0.5),
+    bo model nie daje prawdopodobieństw: każda etykieta jest "do sprawdzenia". Wołane z ai.basal.OllamaLabels."""
+    model, url = model or OLLAMA_MODEL, url or OLLAMA_URL
+    if not model:
+        raise ValueError("brak nazwy modelu Ollamy dla etykiet")
     lines = []
     for k, q in QUESTIONS.items():
         opts = q.get("criteria")
@@ -138,15 +143,15 @@ def _ollama(text: str) -> dict:
         + f"\n\nReport (may be in Polish):\n{text}"
     )
     r = httpx.post(
-        f"{OLLAMA_URL}/api/generate",
-        json={"model": OLLAMA_MODEL, "prompt": prompt, "format": FALLBACK_SCHEMA,
+        f"{url.rstrip('/')}/api/generate",
+        json={"model": model, "prompt": prompt, "format": FALLBACK_SCHEMA, "think": False,
               "stream": False, "options": {"temperature": 0}},
         timeout=TIMEOUT * 4,
     )
     r.raise_for_status()
     d = json.loads(r.json()["response"])
     labels = {k: {"value": d[k], "confidence": FALLBACK_CONFIDENCE, "probabilities": {}} for k in QUESTIONS}
-    return {"labels": labels, "model": "ollama-fallback"}
+    return {"labels": labels, "model": f"ollama:{model}"}
 
 
 def classify(text: str) -> dict:

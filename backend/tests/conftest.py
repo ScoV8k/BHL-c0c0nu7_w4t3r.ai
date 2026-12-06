@@ -2,6 +2,7 @@ import os, sys, pathlib
 import pytest
 
 os.environ.setdefault("BHL_EXPIRE_LOOP", "0")      # pętla wygaszania w tle nie działa w testach (włączają ją same testy)
+os.environ.setdefault("BHL_AGENT", "0")            # odprawa agenta (Ollama) wyłączona; testy agent_hook włączają ją same
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))

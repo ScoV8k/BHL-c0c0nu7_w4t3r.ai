@@ -10,7 +10,9 @@ import {
 import type { IncidentPatch } from "@/lib/overrides"
 
 export type AuditActor = "ai" | "operator" | "wolontariusz" | "system"
-export type AuditEntry = { at: string; actor: AuditActor; who: string; tool: string; text: string }
+export type AuditEntry = { at: string; actor: AuditActor; who: string; tool: string; text: string; briefing?: Briefing }
+// Odprawa agenta po ocenie zgłoszenia (backend/app/agent_hook.py): odpowiedź, błąd (np. brak modelu) albo "w toku".
+export type Briefing = { pending?: boolean; reply?: string; error?: string; proposed?: string[]; tools?: string[] }
 export type LogFn = (incidentId: number, actor: AuditActor, who: string, tool: string, text: string) => void
 
 export const AUDIT_ACTOR_LABEL: Record<AuditActor, string> = {

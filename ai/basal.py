@@ -56,3 +56,22 @@ class BasalOmni:
             return {}
         res = self._classify(inp.text)
         return to_backend_labels(res["labels"])
+
+
+class OllamaLabels:
+    """Etykiety z tego samego LLM co LLM czyszczący (wymuszony JSON), gdy basal-omni nie jest uruchomiony.
+    Pewność 0.5 z założenia (basal/classify.py, FALLBACK_CONFIDENCE): silnik reguł traktuje je zachowawczo."""
+
+    def __init__(self, model: Optional[str] = None, host: Optional[str] = None,
+                 classify_fn: Optional[Callable[..., dict]] = None):
+        from . import config
+        self.model, self.host = model or config.CLEANER_MODEL, host or config.OLLAMA_HOST
+        if classify_fn is None:
+            from basal.classify import _ollama as classify_fn
+        self._classify = classify_fn
+
+    def classify(self, inp: BasalInput) -> dict[str, Label]:
+        if not inp.text.strip():
+            return {}
+        res = self._classify(inp.text, model=self.model, url=self.host)
+        return to_backend_labels(res["labels"])
