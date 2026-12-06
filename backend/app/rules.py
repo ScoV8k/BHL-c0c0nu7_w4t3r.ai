@@ -70,6 +70,8 @@ def _validate(cfg, axes):
             check(f"{key}/{r.get('id')}", r.get("jesli"))
     for name, s in cfg["scenariusze"].items():
         check(f"scenariusze/{name}", s.get("wymaga"))
+    if cfg.get("jednostki_domyslne_do_priorytetu", "P3") not in PRIORITIES:
+        raise ConfigError("rules.yaml: jednostki_domyslne_do_priorytetu")
     for r in cfg["reguly_twarde"]:
         if r["priorytet_min"] not in PRIORITIES:
             raise ConfigError(f"rules.yaml reguly_twarde/{r['id']}: priorytet_min {r['priorytet_min']}")
@@ -181,7 +183,8 @@ def evaluate(labels, eta=None, current_priority=None, cfg=None):
         for r in cfg["jednostki"]:
             if _match(r["jesli"], eff):
                 units_by_type[r["id"]] = max(units_by_type.get(r["id"], 0), r["liczba"])
-    units = sum(units_by_type.values()) or (1 if scenario in (2, 4) else 0)
+    fallback = idx <= PRIORITIES.index(cfg.get("jednostki_domyslne_do_priorytetu", "P3"))
+    units = sum(units_by_type.values()) or (1 if scenario in (2, 4) and fallback else 0)
 
     return {"priority": priority, "scenario": scenario, "units_needed": units, "units_by_type": units_by_type,
             "volunteers_needed": volunteers, "skills_required": skills, "gap": gap, "reasons": reasons,

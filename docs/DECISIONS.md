@@ -9,3 +9,8 @@
   są w `backend/config/rules.yaml`. Silnik: `backend/app/rules.py`, zwykły kod, błędna konfiguracja wywala się przy starcie.
 - Okno krytyczne dla `utoniecie` (5 min) to nasza propozycja, do akceptacji zespołu.
 - Wartość `potrzebne_rece`: "mało" / "dużo" (z polskimi znakami, jak w dokumentacji i seedzie).
+- Przegląd reguł na nagraniach R1-R8: usunięto `gorsza` z `kategoria_krytyczna` (niepewna kategoria wymuszała P1),
+  `uwiezieni=tak` blokuje wolontariuszy, +1 pkt za `skutki_zywiolu`, dziecko odcięte przez narastające zagrożenie = P1,
+  6+ poszkodowanych w żywiole = straż (nie 2 karetki), brak jednostki domyślnej dla P4.
+- Otwarte: `zagrozenie_dodatkowe=prad` blokuje wolontariuszy (R2 wychodzi jako tylko służby). Skrypt nagrań numeruje "opcje"
+  inaczej niż dokumentacja (tam 1 = tylko służby, w dokumentacji 1 = tylko wolontariusze) - ujednolicić.

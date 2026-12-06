@@ -35,7 +35,7 @@ osie:
   kategoria_krytyczna:
     typ: choice
     wartosci: [brak, zatrzymanie_krazenia, zawal_zaslabniecie, uraz_bez_krwotoku, utoniecie]
-    gorsza: zatrzymanie_krazenia
+    # bez 'gorsza': niepewna kategoria jest tylko oznaczana do sprawdzenia (inaczej każde sprzątanie piwnicy byłoby P1)
     opis: Rodzaj stanu, od którego zależy okno krytyczne (okna w rules.yaml).
   uwiezieni:
     typ: noul

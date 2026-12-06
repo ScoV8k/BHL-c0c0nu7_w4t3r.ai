@@ -15,6 +15,7 @@ punkty:
   - {id: poszkodowani_2_5,        jesli: {poszkodowani: "2-5"},             pkt: 1}
   - {id: poszkodowani_6_plus,     jesli: {poszkodowani: "6+"},              pkt: 2}
   - {id: rodzaj_medyczne,         jesli: {rodzaj_zdarzenia: medyczne},      pkt: 1}
+  - {id: rodzaj_skutki_zywiolu,   jesli: {rodzaj_zdarzenia: skutki_zywiolu},    pkt: 1}
   # nowe osie
   - {id: uwiezieni,               jesli: {uwiezieni: tak},                  pkt: 2}
   - {id: zagrozenie_narasta,      jesli: {zagrozenie_narasta: tak},         pkt: 1}
@@ -35,11 +36,13 @@ reguly_twarde:
   - {id: utoniecie,    jesli: {kategoria_krytyczna: utoniecie},             priorytet_min: P1}
   - {id: odciety_narasta, jesli: {uwiezieni: tak, zagrozenie_narasta: tak}, priorytet_min: P2}
   - {id: dziecko_uwiezione, jesli: {uwiezieni: tak, osoby_wrazliwe: dziecko}, priorytet_min: P2}
+  - {id: dziecko_odciete_narasta, jesli: {uwiezieni: tak, osoby_wrazliwe: dziecko, zagrozenie_narasta: tak}, priorytet_min: P1}
 
 # ---- 3. Blokady wolontariuszy: wymuszają scenariusz 4 (tylko służby), przebijają etykietę "bezpieczne".
 blokady_wolontariuszy:
   - {id: zagrozenie_dodatkowe, jesli: {zagrozenie_dodatkowe: [prad, gaz, chemikalia, konstrukcja]}}
-  - {id: adres_niepewny,       jesli: {adres_niepewny: tak}}
+  - {id: adres_niepewny,       jesli: {adres_niepewny: tak}}     # do czasu potwierdzenia adresu
+  - {id: uwiezieni,            jesli: {uwiezieni: tak}}          # odcięci ratują służby, nie wolontariusze
   - {id: pozar,                jesli: {rodzaj_zdarzenia: pozar}}
   - {id: niebezpieczne,        jesli: {bezpieczne_dla_wolontariusza: nie}}
 
@@ -91,4 +94,7 @@ jednostki:
   - {id: straz,    jesli: {rodzaj_zdarzenia: pozar},     liczba: 1}
   - {id: straz,    jesli: {uwiezieni: tak},              liczba: 1}
   - {id: straz,    jesli: {potrzebny_sprzet: lodz},      liczba: 1}
-  - {id: karetka,  jesli: {poszkodowani: "6+"},          liczba: 2}
+  - {id: karetka,  jesli: {poszkodowani: "6+", rodzaj_zdarzenia: [medyczne, wypadek, pozar]}, liczba: 2}
+  - {id: straz,    jesli: {poszkodowani: "6+", rodzaj_zdarzenia: skutki_zywiolu}, liczba: 1}
+  - {id: straz,    jesli: {zagrozenie_zycia: tak, rodzaj_zdarzenia: skutki_zywiolu}, liczba: 1}
+jednostki_domyslne_do_priorytetu: P3   # gdy scenariusz wymaga służb, a żadna reguła wyżej nie pasuje: 1 jednostka; P4 = 0 (decyduje operator)
