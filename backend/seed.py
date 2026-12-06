@@ -103,8 +103,11 @@ def jitter(rng, m):
 def run(seed=42, reset=False):
     """Wypełnia bazę danymi testowymi (używane też przez testy)."""
     rng = random.Random(seed)
-    if reset and db.DB_PATH.exists():
-        db.DB_PATH.unlink()
+    if reset:
+        for suffix in ("", "-wal", "-shm"):             # tryb WAL zostawia pliki pomocnicze
+            f = db.DB_PATH.with_name(db.DB_PATH.name + suffix)
+            if f.exists():
+                f.unlink()
     db.init()
     now = datetime.now(timezone.utc)
     with db.conn() as c:

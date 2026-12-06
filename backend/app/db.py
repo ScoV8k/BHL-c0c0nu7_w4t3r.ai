@@ -8,8 +8,10 @@ SCHEMA_VERSION = 3   # musi się zgadzać z PRAGMA user_version w schema.sql
 @contextlib.contextmanager
 def conn():
     """Połączenie z commitem na końcu (rollback przy wyjątku) i zamknięciem."""
-    c = sqlite3.connect(DB_PATH)
+    c = sqlite3.connect(DB_PATH, timeout=10)
     c.row_factory = sqlite3.Row
+    c.execute("PRAGMA busy_timeout = 10000")  # drugi pisarz czeka na zamek zamiast od razu dostać 'database is locked'
+    c.execute("PRAGMA journal_mode = WAL")    # czytelnicy nie blokują pisarza; tryb zapisany w pliku bazy
     c.execute("PRAGMA foreign_keys = ON")   # w SQLite działa per połączenie
     try:
         yield c

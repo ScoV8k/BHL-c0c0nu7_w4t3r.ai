@@ -117,8 +117,20 @@ def _parse(inc):
     return inc
 
 
-def _bump(c, incident_id):
-    c.execute("UPDATE incidents SET version=version+1, updated_at=? WHERE id=?", (_now(), incident_id))
+def _begin(c):
+    """Zaczyna transakcję z zamkiem zapisu, o ile jeszcze nie trwa (BEGIN IMMEDIATE). Dzięki temu
+    odczyt-zmiana-zapis na zgłoszeniu (wersja, JSON fields/labels/suggestions) jest atomowy między żądaniami."""
+    if not c.in_transaction:
+        c.execute("BEGIN IMMEDIATE")
+
+
+def _bump(c, incident_id, expected_version=None):
+    """Podnosi wersję. Z expected_version: UPDATE ... AND version=? i Conflict, gdy ktoś był szybszy."""
+    sql, args = "UPDATE incidents SET version=version+1, updated_at=? WHERE id=?", [_now(), incident_id]
+    if expected_version is not None:
+        sql += " AND version=?"; args.append(expected_version)
+    if c.execute(sql, args).rowcount == 0 and expected_version is not None:
+        raise Conflict(f"nieaktualna wersja zgłoszenia {incident_id} (oczekiwano {expected_version})")
 
 
 def _raw_incident(c, incident_id):
@@ -131,6 +143,7 @@ def _scenario(inc):
 
 
 def _add_suggestion(c, incident_id, field, value, note):
+    _begin(c)
     cur = _j(_row(c, "SELECT suggestions FROM incidents WHERE id=?", (incident_id,))["suggestions"], [])
     cur.append({"field": field, "value": value, "note": note, "at": _now()})
     c.execute("UPDATE incidents SET suggestions=? WHERE id=?", (_dump(cur), incident_id))
@@ -241,6 +254,7 @@ def _validate_field(field, value):
 
 def _apply_field(c, incident_id, field, value, source, author):
     """Rdzeń reguły 'AI nie nadpisuje operatora'. Zwraca {'applied': bool, 'suggestion': bool}."""
+    _begin(c)
     if source not in ("ai", "operator"):
         raise RuleViolation("source: ai | operator")
     _validate_field(field, value)
@@ -262,6 +276,7 @@ def _apply_field(c, incident_id, field, value, source, author):
 def _apply_label(c, incident_id, axis, value, confidence, source):
     if axis not in LABEL_AXES:
         raise RuleViolation(f"oś etykiety: {LABEL_AXES}")
+    _begin(c)
     labels = _j(_raw_incident(c, incident_id)["labels"], {})
     cur = labels.get(axis)
     if source == "ai" and cur and cur.get("source") == "operator" and cur["value"] != value:
@@ -280,6 +295,7 @@ def _apply_label(c, incident_id, axis, value, confidence, source):
 def update_field(incident_id, field, value, source, version, author, c=None):
     """PATCH /incidents/{id}: {pole, wartość, źródło, wersja}. Pola edytowalne, zwykłe i etykiety ('labels.<oś>')."""
     with _use(c) as c:
+        _begin(c)
         inc = _raw_incident(c, incident_id)
         if inc["status"] in TERMINAL_INCIDENT:
             raise RuleViolation("zgłoszenie jest zamknięte lub anulowane")
@@ -296,7 +312,7 @@ def update_field(incident_id, field, value, source, version, author, c=None):
             res = _apply_label(c, incident_id, field.split(".", 1)[1], value, None, source)
         else:
             raise RuleViolation(f"pole niedostępne do edycji: {field}")
-        _bump(c, incident_id)
+        _bump(c, incident_id, version)
         audit(c, author, "update_incident_field", {"id": incident_id, "field": field, "value": value, "source": source}, res)
         return {**res, "version": version + 1}
 
@@ -314,6 +330,7 @@ def evaluate_incident(incident_id, summary=None, fields=None, labels=None, resul
     summary/fields: LLM czyszczący; labels: basal-omni {oś: {value, confidence}};
     result: {priority, scenario, units_needed?, volunteers_needed?, gap, skills_required, reasons}."""
     with _use(c) as c:
+        _begin(c)
         inc = _raw_incident(c, incident_id)
         if inc["status"] in TERMINAL_INCIDENT:
             raise RuleViolation("zgłoszenie jest zamknięte lub anulowane")
@@ -343,7 +360,7 @@ def evaluate_incident(incident_id, summary=None, fields=None, labels=None, resul
                   "skills_required": result.get("skills_required", [])}
             c.execute("UPDATE incidents SET evaluation=? WHERE id=?", (_dump(ev), incident_id))
             c.execute("UPDATE incidents SET status='ocenione' WHERE id=? AND status='nowe'", (incident_id,))
-        _bump(c, incident_id)
+        _bump(c, incident_id, inc["version"])
         audit(c, actor, "evaluate_incident", {"id": incident_id, "summary": summary is not None,
                                               "labels": list(labels or {}), "result": result}, applied)
         return {"applied": applied, "version": inc["version"] + 1}
