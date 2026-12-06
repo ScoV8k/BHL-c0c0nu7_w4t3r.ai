@@ -1,0 +1,341 @@
+"""Podstawowe zapytania i reguły warstwy repo (zgodne z dokumentacją architektury)."""
+import pytest
+from backend.app import repo, db
+
+LAT, LON = 52.2297, 21.0122
+
+
+def _inc(**kw):
+    """Zgłoszenie z lokalizacją, ocenione wynikiem silnika (domyślnie scenariusz 1, 1 wolontariusz)."""
+    res = kw.pop("res", dict(priority="P3", scenario=1, volunteers_needed=1, skills_required=[]))
+    iid = repo.create_incident(lat=kw.pop("lat", LAT), lon=kw.pop("lon", LON), short="test", address="Testowa 1", **kw)
+    repo.add_chunk(iid, "tekst rozmowy")
+    if res:
+        repo.evaluate_incident(iid, "streszczenie", None, None, res)
+    return iid
+
+
+def _vol(n, lat=LAT, lon=LON, skills=("sprzatanie",), trust=1, active=True, **kw):
+    vid = repo.register_volunteer(f"+4850{n:07d}")
+    repo.update_volunteer_profile(vid, lat=lat, lon=lon, labels=list(skills), trust_level=trust, **kw)
+    repo.record_consent(vid)
+    if active:
+        repo.activate_volunteer(vid)
+    return vid
+
+
+def _unit(typ="karetka", n=1):
+    with db.conn() as c:
+        return c.execute("INSERT INTO units(callsign,type) VALUES(?,?)", (f"{typ}-{n}", typ)).lastrowid
+
+
+# ---- transkrypcja i wejście LLM
+def test_chunks_numbered_and_transcript_joined(empty_db):
+    r = repo.ingest_transcript("pierwszy")
+    iid = r["incident_id"]
+    assert r["created"] and r["seq"] == 1
+    assert repo.ingest_transcript("drugi", iid)["seq"] == 2
+    assert repo.get_transcript(iid) == "pierwszy drugi"
+    repo.add_chunk(iid, "poprawiony", seq=1)                   # ten sam seq zastępuje
+    assert repo.get_transcript(iid) == "poprawiony drugi"
+
+
+def test_llm_input_shape(empty_db):
+    iid = repo.ingest_transcript("Woda w piwnicy.", source="sms", reporter_phone="+48600")["incident_id"]
+    repo.add_chunk(iid, "Solec 18.")
+    assert repo.get_llm_input(iid) == {"incident_id": iid, "source": "sms",
+                                       "transcript": "Woda w piwnicy. Solec 18.", "chunks": 2}
+
+
+def test_empty_chunk_and_unknown_incident(empty_db):
+    iid = repo.create_incident()
+    with pytest.raises(repo.RuleViolation):
+        repo.add_chunk(iid, "  ")
+    with pytest.raises(repo.NotFound):
+        repo.add_chunk(999, "x")
+
+
+# ---- evaluate, pola ze źródłem, wersja
+def test_evaluate_sets_fields_labels_evaluation_and_status(empty_db):
+    iid = repo.create_incident()
+    repo.evaluate_incident(iid, "Senior zasłabł.", {"address": "Długa 12", "victims": "1"},
+                           {"rodzaj_zdarzenia": {"value": "medyczne", "confidence": 0.91},
+                            "zagrozenie_zycia": {"value": True, "confidence": 0.5}},
+                           dict(priority="P1", scenario=2, reasons=["zagrozenie_zycia"],
+                                gap=dict(unit="karetka", eta_min=28, window_min=10), skills_required=["pierwsza_pomoc"]))
+    inc = repo.get_incident(iid)
+    assert inc["status"] == "ocenione" and inc["summary"] == "Senior zasłabł."
+    assert inc["address"] == "Długa 12" and inc["victims"] == "1"
+    assert inc["fields"]["priority"]["value"] == "P1" and inc["fields"]["priority"]["source"] == "ai"
+    assert inc["fields"]["kind"]["value"] == "medyczne" and inc["fields"]["scenario"]["value"] == 2
+    assert inc["labels"]["zagrozenie_zycia"]["review"] is True          # pewność < 0,6 => do sprawdzenia
+    assert inc["labels"]["rodzaj_zdarzenia"]["review"] is False
+    assert inc["evaluation"]["gap"]["eta_min"] == 28 and inc["evaluation"]["skills_required"] == ["pierwsza_pomoc"]
+
+
+def test_ai_never_overwrites_operator_field(empty_db):
+    iid = _inc()
+    v = repo.get_incident(iid)["version"]
+    repo.update_field(iid, "kind", "wypadek", "operator", v, "operator:ala")
+    repo.evaluate_incident(iid, labels={"rodzaj_zdarzenia": {"value": "pozar", "confidence": 0.9}})
+    inc = repo.get_incident(iid)
+    assert inc["fields"]["kind"]["value"] == "wypadek" and inc["fields"]["kind"]["author"] == "operator:ala"
+    assert any(s["field"] == "kind" and s["value"] == "pozar" for s in inc["suggestions"])
+
+
+def test_priority_rises_automatically_but_falls_only_by_operator(empty_db):
+    iid = _inc(res=dict(priority="P3", scenario=1))
+    repo.evaluate_incident(iid, result=dict(priority="P1"))
+    assert repo.get_incident(iid)["fields"]["priority"]["value"] == "P1"
+    repo.evaluate_incident(iid, result=dict(priority="P4"))                   # AI chce obniżyć
+    inc = repo.get_incident(iid)
+    assert inc["fields"]["priority"]["value"] == "P1" and inc["suggestions"]
+    repo.update_field(iid, "priority", "P4", "operator", inc["version"], "operator:ala")
+    assert repo.get_incident(iid)["fields"]["priority"]["value"] == "P4"
+
+
+def test_optimistic_lock(empty_db):
+    iid = _inc()
+    v = repo.get_incident(iid)["version"]
+    out = repo.update_field(iid, "priority", "P2", "operator", v, "a")
+    assert out["version"] == v + 1
+    with pytest.raises(repo.Conflict):
+        repo.update_field(iid, "priority", "P1", "operator", v, "b")          # nieaktualna wersja
+
+
+def test_update_field_validation(empty_db):
+    iid = _inc(); v = lambda: repo.get_incident(iid)["version"]
+    for field, val in (("priority", "P9"), ("kind", "ufo"), ("scenario", 7), ("units_needed", -1)):
+        with pytest.raises(repo.RuleViolation):
+            repo.update_field(iid, field, val, "operator", v(), "a")
+    with pytest.raises(repo.RuleViolation):
+        repo.update_field(iid, "status", "zakonczone", "operator", v(), "a")  # status nie jest edytowalny wprost
+    repo.update_field(iid, "address", "Nowa 5", "operator", v(), "a")
+    assert repo.get_incident(iid)["address"] == "Nowa 5"
+
+
+def test_operator_edits_label(empty_db):
+    iid = _inc()
+    repo.update_field(iid, "labels.bezpieczne_dla_wolontariusza", False, "operator", repo.get_incident(iid)["version"], "a")
+    lab = repo.get_incident(iid)["labels"]["bezpieczne_dla_wolontariusza"]
+    assert lab["value"] is False and lab["source"] == "operator" and lab["review"] is False
+
+
+def test_list_sorted_by_priority_unrated_last(empty_db):
+    a = _inc(res=dict(priority="P3", scenario=1)); b = _inc(res=dict(priority="P1", scenario=4)); n = _inc(res=None)
+    assert [i["id"] for i in repo.list_incidents()] == [b, a, n]
+    assert [i["id"] for i in repo.list_incidents(max_priority=1)] == [b]
+    assert [i["id"] for i in repo.list_incidents(status="nowe")] == [n]
+
+
+def test_cancel_keeps_row_and_needs_reason(empty_db):
+    iid = _inc()
+    with pytest.raises(repo.RuleViolation):
+        repo.cancel_incident(iid, " ", "agent")
+    repo.cancel_incident(iid, "duplikat", "agent")
+    inc = repo.get_incident(iid)
+    assert inc["status"] == "anulowane" and inc["cancel_reason"] == "duplikat"
+    with pytest.raises(repo.RuleViolation):
+        repo.add_chunk(iid, "po anulowaniu")
+
+
+# ---- jednostki i zgody człowieka
+def test_dispatch_requires_human_approval_and_counts(empty_db):
+    iid = _inc(res=dict(priority="P1", scenario=4)); u1, u2 = _unit(n=1), _unit(n=2)
+    with pytest.raises(repo.ApprovalRequired):
+        repo.dispatch_units(iid, [u1], None, "agent")
+    assert repo.unit_counts()["karetka"]["wolna"] == 2
+    repo.dispatch_units(iid, [u1], "operator:ala", "agent")
+    assert repo.unit_counts()["karetka"] == {"wolna": 1, "wyslana": 1}
+    inc = repo.get_incident(iid)
+    assert inc["status"] == "przydzielone" and inc["units_approved"] == 1 and [u["id"] for u in inc["units"]] == [u1]
+    with pytest.raises(repo.RuleViolation):                                   # zajęta jednostka
+        repo.dispatch_units(iid, [u1], "operator:ala", "agent")
+
+
+def test_edit_dispatch_rules(empty_db):
+    iid, u = _inc(), _unit()
+    with pytest.raises(repo.ApprovalRequired):
+        repo.edit_dispatch(u, "agent", status="wyslana", incident_id=iid)
+    repo.edit_dispatch(u, "operator:ala", status="wyslana", incident_id=iid, approved_by="operator:ala")
+    repo.edit_dispatch(u, "symulacja", status="na_miejscu")                   # sam postęp bez zgody
+    assert repo.list_units(status="na_miejscu")[0]["incident_id"] == iid
+    repo.edit_dispatch(u, "symulacja", status="wolna")
+    assert repo.list_units()[0]["incident_id"] is None
+
+
+def test_close_with_services_needs_human(empty_db):
+    iid, u = _inc(res=dict(priority="P1", scenario=4)), _unit()
+    repo.dispatch_units(iid, [u], "operator:ala", "agent")
+    with pytest.raises(repo.ApprovalRequired):
+        repo.close_incident(iid, "agent")
+    repo.close_incident(iid, "agent", approved_by="operator:ala")
+    assert repo.get_incident(iid)["status"] == "zakonczone"
+    assert repo.list_units()[0]["status"] == "powrot" and repo.list_units()[0]["incident_id"] is None
+    only_vol = _inc()
+    repo.close_incident(only_vol, "agent")                                    # bez służb: bez zgody
+
+
+# ---- wolontariusze
+def test_volunteer_lifecycle_requires_consent(empty_db):
+    vid = repo.register_volunteer("+48500")
+    assert repo.get_volunteer(vid)["status"] == "oczekuje"
+    repo.update_volunteer_profile(vid, lat=LAT, lon=LON, labels=["pierwsza_pomoc"])
+    with pytest.raises(repo.RuleViolation):
+        repo.activate_volunteer(vid)                                          # brak zgody
+    repo.record_consent(vid); repo.activate_volunteer(vid)
+    assert repo.get_volunteer(vid)["status"] == "aktywny"
+    with pytest.raises(repo.RuleViolation):
+        repo.update_volunteer_profile(vid, labels=["latanie"])
+    with pytest.raises(repo.RuleViolation):
+        repo.update_volunteer_profile(vid, status="aktywny")                  # pole spoza białej listy
+
+
+def test_find_volunteers_hard_filter_and_ranking(empty_db):
+    near = _vol(1, lat=LAT + 0.005, skills=("pierwsza_pomoc",), trust=1)
+    far = _vol(2, lat=LAT + 0.03, skills=("pierwsza_pomoc",), trust=3)        # ~3,3 km
+    trusted_near = _vol(3, lat=LAT + 0.005, skills=("pierwsza_pomoc", "samochod"), trust=3)
+    _vol(4, skills=("sprzatanie",))                                           # brak umiejętności
+    _vol(5, lat=LAT + 0.5, skills=("pierwsza_pomoc",))                        # poza zasięgiem
+    _vol(6, skills=("pierwsza_pomoc",), active=False)                         # nieaktywny
+    _vol(7, skills=("pierwsza_pomoc",), available=0)                          # niedostępny
+    res = repo.find_volunteers(LAT, LON, ["pierwsza_pomoc"])
+    assert [v["id"] for v in res] == [trusted_near, near, far][:len(res)] and {v["id"] for v in res} == {near, far, trusted_near}
+    assert res[0]["id"] == trusted_near and all("score" in v and "distance_km" in v for v in res)
+    assert [v["id"] for v in repo.find_volunteers(LAT, LON, ["pierwsza_pomoc"], limit=1)] == [trusted_near]
+    assert len(repo.find_volunteers(LAT, LON, ["poszukiwania"], strict_skills=False)) > 0
+
+
+def test_volunteer_with_task_excluded(empty_db):
+    iid = _inc(); v = _vol(1)
+    repo.notify_volunteers(iid, [v], "agent")
+    assert repo.find_volunteers(LAT, LON) == []                               # ma już zadanie
+
+
+# ---- scenariusze i cykl SMS
+def test_notify_blocked_when_scenario_4_paused_or_unset(empty_db):
+    v = _vol(1)
+    for res in (dict(priority="P1", scenario=4), None):
+        with pytest.raises(repo.RuleViolation):
+            repo.notify_volunteers(_inc(res=res), [v], "agent")
+    iid = _inc()
+    repo.set_volunteers_paused(iid, True, "operator:ala")
+    with pytest.raises(repo.RuleViolation):
+        repo.notify_volunteers(iid, [v], "agent")
+    repo.set_volunteers_paused(iid, False, "operator:ala")
+    assert repo.notify_volunteers(iid, [v], "agent") == [v]
+
+
+def test_notify_requires_consent_and_active(empty_db):
+    iid = _inc(); v = _vol(1, active=False)
+    with pytest.raises(repo.RuleViolation):
+        repo.notify_volunteers(iid, [v], "agent")
+
+
+def test_full_sms_flow_closes_volunteer_only_incident(empty_db):
+    iid = _inc(); v = _vol(1)
+    assert repo.fill_incident(iid) == [v]
+    phone = repo.get_volunteer(v)["phone"]
+    assert "Zadanie" in repo.list_sms(phone=phone)[0]["body"]
+    assert repo.handle_sms(phone, "tak", "wolontariusz")["state"] == "zgoda"
+    assert repo.get_incident(iid)["status"] == "przydzielone"
+    assert repo.handle_sms(phone, "KONIEC", "wolontariusz")["incident_closed"] is True   # KONIEC zamyka (scenariusz 1)
+    inc = repo.get_incident(iid)
+    assert inc["status"] == "zakonczone" and inc["assignments"][0]["status"] == "zakonczony"
+
+
+def test_scenario_2_koniec_does_not_close(empty_db):
+    iid = _inc(res=dict(priority="P1", scenario=2, volunteers_needed=1, skills_required=["pierwsza_pomoc"]))
+    v = _vol(1, skills=("pierwsza_pomoc",)); phone = repo.get_volunteer(v)["phone"]
+    repo.fill_incident(iid)
+    repo.handle_sms(phone, "TAK", "wolontariusz")
+    repo.start_assignment(repo.list_assignments(incident_id=iid)[0]["id"])
+    assert repo.get_incident(iid)["status"] == "w_toku"
+    assert "incident_closed" not in repo.handle_sms(phone, "KONIEC", "wolontariusz")
+    assert repo.get_incident(iid)["status"] != "zakonczone"                   # ze służbami zamyka człowiek
+
+
+def test_nie_moves_to_next_candidate(empty_db):
+    iid = _inc(); a, b = _vol(1), _vol(2, lat=LAT + 0.01)
+    assert repo.fill_incident(iid) == [a]
+    out = repo.handle_sms(repo.get_volunteer(a)["phone"], "NIE", "wolontariusz")
+    assert out["state"] == "odmowa" and out["next"] == [b]
+
+
+def test_expire_unanswered_after_3_minutes_then_next(empty_db):
+    iid = _inc(); a, b = _vol(1), _vol(2, lat=LAT + 0.01)
+    repo.fill_incident(iid)
+    assert repo.expire_unanswered(now="2000-01-01 00:00:00") == []
+    assert repo.expire_unanswered(now="2999-01-01 00:00:00") == [iid]
+    by_v = {x["volunteer_id"]: x["status"] for x in repo.list_assignments(incident_id=iid)}
+    assert by_v == {a: "brak_odpowiedzi", b: "powiadomiony"}
+
+
+def test_enough_accepted_cancels_the_rest(empty_db):
+    iid = _inc(res=dict(priority="P3", scenario=3, volunteers_needed=2, skills_required=[]))
+    vs = [_vol(i, lat=LAT + i * 0.001) for i in range(1, 4)]
+    repo.notify_volunteers(iid, vs, "agent")                                  # 3 powiadomionych na 2 miejsca
+    for v in vs[:2]:
+        repo.handle_sms(repo.get_volunteer(v)["phone"], "TAK", "wolontariusz")
+    st = {a["volunteer_id"]: a["status"] for a in repo.list_assignments(incident_id=iid)}
+    assert st == {vs[0]: "zgoda", vs[1]: "zgoda", vs[2]: "przerwany"}
+    assert "obsadzone" in repo.list_sms(phone=repo.get_volunteer(vs[2])["phone"])[0]["body"]
+    assert repo.get_incident(iid)["status"] == "przydzielone"
+
+
+def test_problem_returns_incident_to_operator(empty_db):
+    iid = _inc(); v = _vol(1); phone = repo.get_volunteer(v)["phone"]
+    repo.fill_incident(iid); repo.handle_sms(phone, "TAK", "wolontariusz")
+    out = repo.handle_sms(phone, "PROBLEM", "wolontariusz")
+    inc = repo.get_incident(iid)
+    assert out["escalated"] and inc["status"] == "ocenione" and inc["volunteers_paused"] == 1
+    assert any("PROBLEM" in s["note"] for s in inc["suggestions"])
+
+
+def test_stop_deactivates_and_aborts(empty_db):
+    iid = _inc(); v = _vol(1); phone = repo.get_volunteer(v)["phone"]
+    repo.fill_incident(iid)
+    assert repo.handle_sms(phone, "STOP", "wolontariusz")["volunteer_status"] == "nieaktywny"
+    assert repo.get_volunteer(v)["status"] == "nieaktywny"
+    assert repo.list_assignments(incident_id=iid)[0]["status"] == "przerwany"
+    assert repo.find_volunteers(LAT, LON) == []
+
+
+def test_unknown_phone_and_volunteer_channel_never_create_incidents(empty_db):
+    assert repo.handle_sms("+48000", "TAK", "wolontariusz") == {"changed": False}
+    assert repo.handle_sms("+48000", "pożar na Długiej!", "wolontariusz") == {"changed": False}
+    assert repo.list_incidents() == []
+    out = repo.handle_sms("+48000", "START", "wolontariusz")                  # START zakłada tylko profil
+    assert out["volunteer_status"] == "oczekuje" and repo.list_incidents() == []
+
+
+def test_citizen_sms_creates_incident(empty_db):
+    out = repo.handle_sms("+48600", "Woda w piwnicy, Okopowa 3", "obywatel")
+    inc = repo.get_incident(out["incident_id"])
+    assert inc["source"] == "sms" and inc["status"] == "nowe" and inc["reporter_phone"] == "+48600"
+    assert inc["transcript"] == ["Woda w piwnicy, Okopowa 3"]
+    with pytest.raises(repo.RuleViolation):
+        repo.handle_sms("+48600", "x", "faks")
+
+
+# ---- audyt
+def test_every_write_is_audited(empty_db):
+    iid = _inc()
+    repo.update_field(iid, "priority", "P2", "operator", repo.get_incident(iid)["version"], "operator:ala")
+    actions = [a["action"] for a in repo.list_audit()]
+    assert {"create_incident", "add_chunk", "evaluate_incident", "update_incident_field"} <= set(actions)
+    last = repo.list_audit(action="update_incident_field")[0]
+    assert last["actor"] == "operator:ala" and last["args"]["field"] == "priority"
+    assert repo.list_audit(since_id=last["id"]) == []
+
+
+def test_victims_accepts_zero_but_null_means_unknown(empty_db):
+    iid = repo.create_incident()
+    repo.evaluate_incident(iid, fields={"victims": "0"})
+    assert repo.get_incident(iid)["victims"] == "0"                           # brak poszkodowanych
+    v = repo.get_incident(iid)["version"]
+    repo.update_field(iid, "victims", None, "operator", v, "a")               # nie wiadomo
+    assert repo.get_incident(iid)["victims"] is None
+    for bad in ("7", 0, "10+"):
+        with pytest.raises(repo.RuleViolation):
+            repo.update_field(iid, "victims", bad, "operator", repo.get_incident(iid)["version"], "a")
