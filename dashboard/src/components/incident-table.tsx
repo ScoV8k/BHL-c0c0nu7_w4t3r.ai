@@ -23,6 +23,7 @@ import {
   type Incident,
 } from "@/data/incidents"
 import { ALL_KINDS, ALL_PRIORITIES, ALL_SCENARIOS, ALL_STATUSES } from "@/lib/incident-filters"
+import { LiveDot } from "@/components/live-dot"
 import { byOperator } from "@/lib/fields"
 import { cn } from "@/lib/utils"
 
@@ -154,7 +155,12 @@ export function IncidentTable({
         id: "id",
         header: "#",
         accessorFn: (i) => i.id,
-        cell: ({ row }) => <span className="font-semibold tabular-nums">#{row.original.id}</span>,
+        cell: ({ row }) => (
+          <span className="inline-flex items-center gap-1.5 font-semibold whitespace-nowrap tabular-nums">
+            #{row.original.id}
+            {row.original.callActive && <LiveDot />}
+          </span>
+        ),
       },
       {
         id: "time",

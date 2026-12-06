@@ -38,7 +38,9 @@ import {
   type Priority,
   type Scenario,
 } from "@/data/incidents"
+import { LiveDot } from "@/components/live-dot"
 import { byOperator } from "@/lib/fields"
+import { useFlash } from "@/lib/use-flash"
 import { cn } from "@/lib/utils"
 
 export type IncidentPatch = Partial<Incident>
@@ -68,6 +70,60 @@ function SourceBadge({ field }: { field: Field<unknown> }) {
   )
 }
 
+// Rozmowa na żywo: fragmenty dopisują się na dole, lista sama przewija się do najnowszego.
+function LiveTranscript({ incident }: { incident: Incident }) {
+  const ref = React.useRef<HTMLOListElement>(null)
+  const n = incident.transcript.length
+  React.useEffect(() => {
+    ref.current?.scrollTo({ top: ref.current.scrollHeight, behavior: "smooth" })
+  }, [n])
+  return (
+    <section className="flex flex-col gap-2 rounded-lg border border-red-200 bg-red-50/60 p-3 dark:border-red-900 dark:bg-red-950/30">
+      <h3 className="flex items-center gap-2 text-[11px] font-medium tracking-wide text-red-800 uppercase dark:text-red-300">
+        <LiveDot /> Rozmowa na żywo · transkrypcja (Whisper)
+      </h3>
+      <ol ref={ref} className="flex max-h-48 flex-col gap-2 overflow-y-auto text-sm">
+        {incident.transcript.map((t, i) => (
+          <li key={i} className={cn("flex gap-2", i === n - 1 && "value-flash")}>
+            <span className="shrink-0 pt-px text-xs text-muted-foreground tabular-nums">
+              {incident.transcriptAt?.[i] ?? ""}
+            </span>
+            <span>„{t}”</span>
+          </li>
+        ))}
+        {n === 0 && <li className="text-muted-foreground">Łączenie…</li>}
+      </ol>
+    </section>
+  )
+}
+
+function LabelRow({ k, label }: { k: keyof Labels; label: Labels[keyof Labels] }) {
+  const pct = Math.round(label.confidence * 100)
+  const review = label.confidence < CONFIDENCE_REVIEW_THRESHOLD
+  const flash = useFlash(`${String(label.value)}|${pct}`)
+  return (
+    <div className={cn("-mx-1 flex flex-col gap-1 px-1", flash && "value-flash")}>
+      <div className="flex items-center justify-between gap-2 text-sm">
+        <span className="text-muted-foreground">{LABEL_AXIS[k]}</span>
+        <span className="flex items-center gap-2">
+          {review && (
+            <span className="inline-flex items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+              <AlertTriangleIcon className="size-3" aria-hidden="true" /> do sprawdzenia
+            </span>
+          )}
+          <b>{labelValue(k, label.value)}</b>
+          <span className="w-9 text-right text-xs text-muted-foreground tabular-nums">{pct}%</span>
+        </span>
+      </div>
+      <Progress
+        value={pct}
+        aria-label={`${LABEL_AXIS[k]}: pewność ${pct}%`}
+        className={cn("h-1", review && "[&>*]:bg-amber-500")}
+      />
+    </div>
+  )
+}
+
 function labelValue(key: keyof Labels, value: unknown) {
   if (key === "rodzaj_zdarzenia") return KIND_LABEL[value as EventKind]
   if (typeof value === "boolean") return value ? "tak" : "nie"
@@ -76,6 +132,7 @@ function labelValue(key: keyof Labels, value: unknown) {
 
 function GapBox({ incident }: { incident: Incident }) {
   const g = incident.gap
+  const flash = useFlash(g ? `${g.etaMin}|${g.windowMin}` : "")
   if (!g) return null
   if (g.windowMin == null) {
     return (
@@ -90,6 +147,7 @@ function GapBox({ incident }: { incident: Incident }) {
     <p
       className={cn(
         "rounded-md px-3 py-2 text-sm",
+        flash && "ring-2 ring-amber-400",
         late
           ? "bg-red-50 text-red-900 dark:bg-red-950/50 dark:text-red-200"
           : "bg-green-50 text-green-900 dark:bg-green-950/50 dark:text-green-200",
@@ -116,22 +174,30 @@ export function IncidentDetails({
   const [reason, setReason] = React.useState("")
   const scenario = incident.scenario.value
   const finished = incident.status === "zakonczone" || incident.status === "anulowane"
+  const summaryFlash = useFlash(incident.summary)
 
   return (
     <div className="flex flex-col gap-4">
+      {incident.callActive && <LiveTranscript incident={incident} />}
       <section className="flex flex-col gap-1">
         <SectionLabel>Streszczenie (LLM)</SectionLabel>
-        <p className="text-sm leading-relaxed">{incident.summary}</p>
-        <details className="mt-1 text-sm">
-          <summary className="cursor-pointer text-xs text-muted-foreground hover:text-foreground">
-            Transkrypcja ({incident.transcript.length} fragmenty)
-          </summary>
-          <ol className="mt-2 flex flex-col gap-1 border-l-2 pl-3 text-muted-foreground">
-            {incident.transcript.map((t, i) => (
-              <li key={i}>„{t}”</li>
-            ))}
-          </ol>
-        </details>
+        <p className={cn("-mx-1 px-1 text-sm leading-relaxed", summaryFlash && "value-flash")}>{incident.summary}</p>
+        {!incident.callActive && incident.transcript.length > 0 && (
+          // Po rozmowie transkrypcja zostaje jako zapis (transcript_chunks).
+          <details className="mt-1 text-sm">
+            <summary className="cursor-pointer text-xs text-muted-foreground hover:text-foreground">
+              Transkrypcja ({incident.transcript.length} {incident.transcript.length === 1 ? "fragment" : incident.transcript.length < 5 ? "fragmenty" : "fragmentów"})
+            </summary>
+            <ol className="mt-2 flex flex-col gap-1 border-l-2 pl-3 text-muted-foreground">
+              {incident.transcript.map((t, i) => (
+                <li key={i}>
+                  {incident.transcriptAt?.[i] && <span className="mr-2 text-xs tabular-nums">{incident.transcriptAt[i]}</span>}
+                  „{t}”
+                </li>
+              ))}
+            </ol>
+          </details>
+        )}
       </section>
 
       <section className="flex flex-col gap-2">
@@ -148,32 +214,9 @@ export function IncidentDetails({
 
       <section className="flex flex-col gap-2">
         <SectionLabel>Etykiety (basal-omni)</SectionLabel>
-        {(Object.keys(LABEL_AXIS) as (keyof Labels)[]).map((key) => {
-          const l = incident.labels[key]
-          const pct = Math.round(l.confidence * 100)
-          const review = l.confidence < CONFIDENCE_REVIEW_THRESHOLD
-          return (
-            <div key={key} className="flex flex-col gap-1">
-              <div className="flex items-center justify-between gap-2 text-sm">
-                <span className="text-muted-foreground">{LABEL_AXIS[key]}</span>
-                <span className="flex items-center gap-2">
-                  {review && (
-                    <span className="inline-flex items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900 dark:bg-amber-950 dark:text-amber-200">
-                      <AlertTriangleIcon className="size-3" aria-hidden="true" /> do sprawdzenia
-                    </span>
-                  )}
-                  <b>{labelValue(key, l.value)}</b>
-                  <span className="w-9 text-right text-xs text-muted-foreground tabular-nums">{pct}%</span>
-                </span>
-              </div>
-              <Progress
-                value={pct}
-                aria-label={`${LABEL_AXIS[key]}: pewność ${pct}%`}
-                className={cn("h-1", review && "[&>*]:bg-amber-500")}
-              />
-            </div>
-          )
-        })}
+        {(Object.keys(LABEL_AXIS) as (keyof Labels)[]).map((key) => (
+          <LabelRow key={key} k={key} label={incident.labels[key]} />
+        ))}
         {incident.skillsRequired.length > 0 && (
           <p className="pt-1 text-sm">
             <span className="text-muted-foreground">Wymagane umiejętności: </span>

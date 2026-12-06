@@ -76,6 +76,10 @@ export type Incident = {
   volunteersPaused: boolean
   unitsApproved: boolean
   cancelReason?: string
+  // Rozmowa na żywo (symulator lub /ws): fragmenty dochodzą, pola zmieniają się w trakcie.
+  callActive?: boolean
+  transcriptAt?: string[] // godzina każdego fragmentu (transcript_chunks.czas)
+  located?: boolean // false = adres jeszcze nieustalony (bez pinezki na mapie)
 }
 
 export type UnitType = "karetka" | "straz" | "policja"
@@ -196,10 +200,16 @@ export const usesServices = (s: Scenario) => s === 2 || s === 4
 // ---------- Dane przykładowe ----------
 
 const ai = <T,>(value: T, at: string): Field<T> => ({ value, source: "ai", at, author: "AI" })
+// Godziny danych przykładowych liczone wstecz od otwarcia aplikacji ("X minut temu"),
+// żeby nowe rozmowy z symulatora były zawsze najnowsze w tabeli.
+function ago(min: number) {
+  const d = new Date(Date.now() - min * 60_000)
+  return d.toTimeString().slice(0, 5)
+}
 
 export const INCIDENTS: Incident[] = [
   {
-    id: 31, time: "14:52", lat: 52.2365, lon: 21.055, address: "ul. Wał Miedzeszyński 120, Praga-Południe",
+    id: 31, time: ago(3), lat: 52.2365, lon: 21.055, address: "ul. Wał Miedzeszyński 120, Praga-Południe",
     short: "Mężczyzna zasłabł, nie reaguje",
     summary: "Mężczyzna ok. 60 lat zasłabł na klatce schodowej, nie reaguje na głos. Żona jest przy nim, oddech słaby.",
     transcript: [
@@ -208,9 +218,9 @@ export const INCIDENTS: Incident[] = [
       "Wał Miedzeszyński 120, klatka B, drugie piętro.",
     ],
     status: "ocenione",
-    priority: ai("P1", "14:52"),
-    kind: ai("medyczne", "14:52"),
-    scenario: ai(2, "14:52"),
+    priority: ai("P1", ago(3)),
+    kind: ai("medyczne", ago(3)),
+    scenario: ai(2, ago(3)),
     labels: {
       rodzaj_zdarzenia: { value: "medyczne", confidence: 0.91 },
       zagrozenie_zycia: { value: true, confidence: 0.87 },
@@ -230,14 +240,14 @@ export const INCIDENTS: Incident[] = [
     unitsApproved: false,
   },
   {
-    id: 30, time: "14:49", lat: 52.226, lon: 21.062, address: "ul. Nadwiślańska 14, Saska Kępa",
+    id: 30, time: ago(6), lat: 52.226, lon: 21.062, address: "ul. Nadwiślańska 14, Saska Kępa",
     short: "Osoba nieprzytomna, karetka blisko",
     summary: "Kobieta ok. 70 lat straciła przytomność w sklepie. Świadkowie układają ją w pozycji bezpiecznej.",
     transcript: ["Pani upadła przy kasie i nie reaguje.", "Sklep na Nadwiślańskiej 14."],
     status: "nowe",
-    priority: ai("P1", "14:49"),
-    kind: ai("medyczne", "14:49"),
-    scenario: ai(4, "14:49"),
+    priority: ai("P1", ago(6)),
+    kind: ai("medyczne", ago(6)),
+    scenario: ai(4, ago(6)),
     labels: {
       rodzaj_zdarzenia: { value: "medyczne", confidence: 0.89 },
       zagrozenie_zycia: { value: true, confidence: 0.82 },
@@ -254,14 +264,14 @@ export const INCIDENTS: Incident[] = [
     unitsApproved: false,
   },
   {
-    id: 29, time: "14:47", lat: 52.205, lon: 21.048, address: "ul. Czerniakowska 210, Mokotów",
+    id: 29, time: ago(8), lat: 52.205, lon: 21.048, address: "ul. Czerniakowska 210, Mokotów",
     short: "Zalana piwnica, prośba o pomoc w sprzątaniu",
     summary: "Po powodzi zalana piwnica w bloku. Mieszkańcy proszą o pomoc w wynoszeniu rzeczy i sprzątaniu. Nikt nie jest zagrożony.",
     transcript: ["Mamy zalaną piwnicę, woda już opada.", "Potrzebujemy rąk do wynoszenia rzeczy."],
     status: "przydzielone",
-    priority: ai("P3", "14:47"),
-    kind: ai("skutki_zywiolu", "14:47"),
-    scenario: ai(1, "14:47"),
+    priority: ai("P3", ago(8)),
+    kind: ai("skutki_zywiolu", ago(8)),
+    scenario: ai(1, ago(8)),
     labels: {
       rodzaj_zdarzenia: { value: "skutki_zywiolu", confidence: 0.94 },
       zagrozenie_zycia: { value: false, confidence: 0.96 },
@@ -282,14 +292,14 @@ export const INCIDENTS: Incident[] = [
     unitsApproved: false,
   },
   {
-    id: 28, time: "14:45", lat: 52.288, lon: 20.94, address: "Las Bielański, Bielany",
+    id: 28, time: ago(10), lat: 52.288, lon: 20.94, address: "Las Bielański, Bielany",
     short: "Zaginiony 8-latek w okolicy lasu",
     summary: "Ośmioletni chłopiec nie wrócił z placu zabaw przy lesie. Rodzice szukają od godziny. Potrzebna grupa poszukiwawcza.",
     transcript: ["Syn wyszedł na plac zabaw przy lesie i nie wrócił.", "Ma osiem lat, czerwona kurtka."],
     status: "w_toku",
-    priority: ai("P2", "14:45"),
-    kind: ai("zaginiecie", "14:45"),
-    scenario: ai(3, "14:45"),
+    priority: ai("P2", ago(10)),
+    kind: ai("zaginiecie", ago(10)),
+    scenario: ai(3, ago(10)),
     labels: {
       rodzaj_zdarzenia: { value: "zaginiecie", confidence: 0.96 },
       zagrozenie_zycia: { value: false, confidence: 0.58 },
@@ -312,14 +322,14 @@ export const INCIDENTS: Incident[] = [
     unitsApproved: false,
   },
   {
-    id: 27, time: "14:41", lat: 52.243, lon: 21.023, address: "Bulwar Flotylli Wiślanej, Śródmieście",
+    id: 27, time: ago(14), lat: 52.243, lon: 21.023, address: "Bulwar Flotylli Wiślanej, Śródmieście",
     short: "Mężczyzna w nurcie rzeki",
     summary: "Świadek widzi mężczyznę w nurcie Wisły, trzyma się gałęzi przy bulwarze. Niebezpieczne dla osób postronnych.",
     transcript: ["Ktoś jest w wodzie przy bulwarze!", "Trzyma się gałęzi, nurt jest silny."],
     status: "przydzielone",
-    priority: ai("P1", "14:41"),
-    kind: ai("skutki_zywiolu", "14:41"),
-    scenario: ai(4, "14:41"),
+    priority: ai("P1", ago(14)),
+    kind: ai("skutki_zywiolu", ago(14)),
+    scenario: ai(4, ago(14)),
     labels: {
       rodzaj_zdarzenia: { value: "skutki_zywiolu", confidence: 0.83 },
       zagrozenie_zycia: { value: true, confidence: 0.97 },
@@ -336,14 +346,14 @@ export const INCIDENTS: Incident[] = [
     unitsApproved: true,
   },
   {
-    id: 26, time: "14:38", lat: 52.279, lon: 21.055, address: "ul. Kondratowicza 20, Targówek",
+    id: 26, time: ago(17), lat: 52.279, lon: 21.055, address: "ul. Kondratowicza 20, Targówek",
     short: "Senior potrzebuje dostarczenia leków",
     summary: "Senior odcięty od apteki przez zalaną drogę, kończą mu się leki na serce. Prosi o dowiezienie.",
     transcript: ["Nie mogę dojść do apteki, droga zalana.", "Kończą mi się leki na serce."],
     status: "w_toku",
-    priority: ai("P3", "14:38"),
-    kind: ai("pomoc_codzienna", "14:38"),
-    scenario: ai(1, "14:38"),
+    priority: ai("P3", ago(17)),
+    kind: ai("pomoc_codzienna", ago(17)),
+    scenario: ai(1, ago(17)),
     labels: {
       rodzaj_zdarzenia: { value: "pomoc_codzienna", confidence: 0.9 },
       zagrozenie_zycia: { value: false, confidence: 0.81 },
@@ -360,14 +370,14 @@ export const INCIDENTS: Incident[] = [
     unitsApproved: false,
   },
   {
-    id: 25, time: "14:31", lat: 52.257, lon: 20.985, address: "ul. Dzielna 7, Muranów",
+    id: 25, time: ago(24), lat: 52.257, lon: 20.985, address: "ul. Dzielna 7, Muranów",
     short: "Zalana klatka schodowa, prośba o pompę",
     summary: "Woda na parterze klatki schodowej po awarii studzienki. Wolontariusze potwierdzili zakończenie SMS-em KONIEC.",
     transcript: ["Na klatce stoi woda po kostki.", "Potrzebna pompa albo pomoc w wybieraniu wody."],
     status: "zakonczone",
-    priority: ai("P4", "14:31"),
-    kind: ai("skutki_zywiolu", "14:31"),
-    scenario: ai(1, "14:31"),
+    priority: ai("P4", ago(24)),
+    kind: ai("skutki_zywiolu", ago(24)),
+    scenario: ai(1, ago(24)),
     labels: {
       rodzaj_zdarzenia: { value: "skutki_zywiolu", confidence: 0.88 },
       zagrozenie_zycia: { value: false, confidence: 0.97 },

@@ -1,5 +1,6 @@
 import * as React from "react"
 
+import { DemoControls } from "@/components/demo-controls"
 import { IconRail, type View } from "@/components/icon-rail"
 import type { IncidentPatch } from "@/components/incident-details"
 import { IncidentFiltersBar } from "@/components/incident-filters-bar"
@@ -11,6 +12,7 @@ import { ThemeProvider } from "@/components/theme-provider"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { INCIDENTS, UNITS } from "@/data/incidents"
 import { applyFilters, DEFAULT_FILTERS, type IncidentFilters } from "@/lib/incident-filters"
+import { useCallSimulator } from "@/sim/use-call-simulator"
 
 const TITLE: Record<View, string> = {
   zgloszenia: "Zgłoszenia",
@@ -24,9 +26,25 @@ export default function App() {
   const [selectedId, setSelectedId] = React.useState<number | null>(INCIDENTS[0]?.id ?? null)
   // Decyzje operatora trzymane osobno od propozycji AI (docelowo: PATCH /incidents/{id}).
   const [overrides, setOverrides] = React.useState<Record<number, IncidentPatch>>({})
+  // Flota: "Zwiększ obciążenie" (scena C) zajmuje wszystkie wolne karetki. Liczniki liczą się z tej listy.
+  const [overloaded, setOverloaded] = React.useState(false)
+  const units = React.useMemo(
+    () =>
+      overloaded
+        ? UNITS.map((u) => (u.type === "karetka" && u.status === "wolna" ? { ...u, status: "wyslana" as const } : u))
+        : UNITS,
+    [overloaded],
+  )
+  // Rozmowy z symulatora (docelowo: zdarzenia z /ws). Nowe zgłoszenie od razu się zaznacza.
+  const sim = useCallSimulator({
+    units,
+    firstId: Math.max(...INCIDENTS.map((i) => i.id)) + 1,
+    onStart: setSelectedId,
+  })
+  // Pola operatora (overrides) nakładane na wersję AI: AI ich nie nadpisze.
   const incidents = React.useMemo(
-    () => INCIDENTS.map((i) => ({ ...i, ...overrides[i.id] })),
-    [overrides],
+    () => [...sim.calls, ...INCIDENTS].map((i) => ({ ...i, ...overrides[i.id] })),
+    [sim.calls, overrides],
   )
   // Filtry: jeden wynik dla tabeli i mapy (zostają przy przełączaniu widoków).
   const [filters, setFilters] = React.useState<IncidentFilters>(DEFAULT_FILTERS)
@@ -49,7 +67,15 @@ export default function App() {
           <div className="flex h-full overflow-hidden rounded-2xl bg-background shadow-xl dark:ring-1 dark:ring-white/10">
             <IconRail view={view} onViewChange={setView} />
             <main className="flex min-w-0 flex-1 flex-col gap-4 px-6 pt-5 pb-5">
-              <h1 className="text-2xl font-semibold">{TITLE[view]}</h1>
+              <div className="flex items-center justify-between gap-4">
+                <h1 className="text-2xl font-semibold">{TITLE[view]}</h1>
+                <DemoControls
+                  scenes={sim.scenes}
+                  onCall={sim.start}
+                  overloaded={overloaded}
+                  onToggleLoad={() => setOverloaded((v) => !v)}
+                />
+              </div>
               {view !== "kpi" && (
                 <IncidentFiltersBar
                   filters={filters}
@@ -72,17 +98,18 @@ export default function App() {
                 <div className="relative isolate min-h-0 flex-1 overflow-hidden rounded-lg border">
                   <IncidentMap
                     incidents={visible}
-                    units={UNITS}
+                    units={units}
                     selectedId={selectedId}
                     onSelect={setSelectedId}
                   />
                 </div>
               )}
-              {view === "kpi" && <KpiView incidents={incidents} units={UNITS} />}
+              {view === "kpi" && <KpiView incidents={incidents} units={units} />}
             </main>
             {showPanel && (
               <aside className="w-[440px] shrink-0 border-l">
                 <IncidentPanel
+                  key={selected.id} // nowy panel dla innego zgłoszenia: bez fałszywych podświetleń zmian
                   incident={selected}
                   onChange={(patch) => updateIncident(selected.id, patch)}
                   onClose={() => setSelectedId(null)}

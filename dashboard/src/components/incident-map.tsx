@@ -78,7 +78,7 @@ export function IncidentMap({
           keyboard={false}
         />
       ))}
-      {incidents.map((incident) => {
+      {incidents.filter((i) => i.located !== false).map((incident) => {
         const isSelected = incident.id === selectedId
         return (
           <Marker

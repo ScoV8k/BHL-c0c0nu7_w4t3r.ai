@@ -222,3 +222,10 @@
 .unit-pin--powrot { background: #64748b; }
 .unit-pin--niedostepna { background: #9ca3af; }
 .dark .unit-pin { border-color: #111827; }
+
+/* Podświetlenie świeżo zmienionej wartości (rozmowa na żywo) */
+@keyframes value-flash {
+  from { background-color: color-mix(in oklab, #facc15 28%, transparent); }
+  to { background-color: transparent; }
+}
+.value-flash { animation: value-flash 1.6s ease-out; border-radius: 0.375rem; }
