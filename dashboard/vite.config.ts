@@ -10,6 +10,8 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': { target: 'http://localhost:8000', rewrite: (p) => p.replace(/^\/api/, ''), ws: true },
+      // Whisper na żywo (whisper/live_server.py): fragmenty audio z mikrofonu
+      '/whisper': { target: 'http://localhost:8001', rewrite: (p) => p.replace(/^\/whisper/, '') },
     },
   },
   resolve: {

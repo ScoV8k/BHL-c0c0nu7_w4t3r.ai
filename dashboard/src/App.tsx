@@ -26,6 +26,7 @@ import { applyOverrides, mergePatch, type IncidentPatch } from "@/lib/overrides"
 import { useFleet } from "@/sim/use-fleet"
 import { useBackend } from "@/api/use-backend"
 import { actions } from "@/api/actions"
+import { useMicCall, useWhisperHealth } from "@/audio/use-mic-call"
 import { ApiError } from "@/api/client"
 import { useApiCalls } from "@/api/use-api-calls"
 import { NewCallPanel } from "@/components/new-call-panel"
@@ -98,6 +99,18 @@ export default function App() {
     },
     onError: (m) => setNotice(`Zapis rozmowy nie powiódł się: ${m}`),
   })
+  // Rozmowa z mikrofonu: Whisper na żywo, etykiety z potoku AI (ai.worker), reguły z backendu.
+  const mic = useMicCall({
+    onIncident: (id) => {
+      setNewCall(false)
+      setSelectedId(id)
+      void refresh()
+    },
+    onError: (m) => setNotice(m),
+  })
+  const whisper = useWhisperHealth(live && newCall)
+  const micLive = mic.state === "recording" || mic.pending > 0
+  const micControls = { level: mic.level, pending: mic.pending, onStop: mic.stop }
   // Pola operatora (overrides) nakładane na wersję AI: AI ich nie nadpisze.
   const incidents = React.useMemo(
     () =>
@@ -107,9 +120,10 @@ export default function App() {
             ...i,
             ...(overrides[i.id]?.problem !== undefined && { problem: overrides[i.id].problem }),
             ...(i.id in apiCalls.active && { callActive: true, manual: apiCalls.active[i.id] }),
+            ...(i.id === mic.incidentId && micLive && { callActive: true, manual: false }),
           }))
         : [...sim.calls, ...INCIDENTS].map((i) => applyOverrides(i, overrides[i.id], units)),
-    [sim.calls, overrides, units, live, backend.incidents, apiCalls.active],
+    [sim.calls, overrides, units, live, backend.incidents, apiCalls.active, mic.incidentId, micLive],
   )
   // Filtry: jeden wynik dla tabeli i mapy (zostają przy przełączaniu widoków).
   const [filters, setFilters] = React.useState<IncidentFilters>(DEFAULT_FILTERS)
@@ -376,7 +390,14 @@ export default function App() {
             )}
             {showPanel && view !== "wolontariusze" && newCall && (
               <aside className="w-[440px] shrink-0 border-l">
-                <NewCallPanel onFirst={(text) => apiCalls.startManual(text)} onClose={() => setNewCall(false)} />
+                <NewCallPanel
+                  onFirst={(text) => apiCalls.startManual(text)}
+                  onClose={() => setNewCall(false)}
+                  mic={micControls}
+                  micState={mic.state}
+                  onRecord={mic.start}
+                  whisper={whisper}
+                />
               </aside>
             )}
             {showPanel && view !== "wolontariusze" && !newCall && selected && (
@@ -396,6 +417,7 @@ export default function App() {
                   }
                   onSay={(text) => (live ? apiCalls.say(selected.id, text) : sim.say(selected.id, text))}
                   onHangUp={() => (live ? apiCalls.hangUp(selected.id) : sim.hangUp(selected.id))}
+                  mic={selected.id === mic.incidentId && mic.state === "recording" ? micControls : undefined}
                   onClose={() => setSelectedId(null)}
                 />
               </aside>

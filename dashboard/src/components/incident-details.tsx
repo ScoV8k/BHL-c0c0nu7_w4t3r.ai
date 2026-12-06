@@ -53,6 +53,7 @@ import { RESPONSE_TIMEOUT_MS } from "@/sms/handle-sms"
 import type { UnitPick } from "@/sim/use-fleet"
 import { LiveDot } from "@/components/live-dot"
 import { AwaitingAi } from "@/components/awaiting-ai"
+import { MicBar, type MicControls } from "@/components/mic-bar"
 import { byOperator } from "@/lib/fields"
 import { useFlash } from "@/lib/use-flash"
 import { cn } from "@/lib/utils"
@@ -69,6 +70,7 @@ export type DetailsActions = {
   onNotifyNext: () => void
   onSay: (text: string) => void // ręczna rozmowa: fragment wypowiedzi dzwoniącego
   onHangUp: () => void
+  mic?: MicControls // rozmowa nagrywana z mikrofonu (Whisper na żywo)
 }
 
 
@@ -101,10 +103,12 @@ function LiveTranscript({
   incident,
   onSay,
   onHangUp,
+  mic,
 }: {
   incident: Incident
   onSay?: (text: string) => void
   onHangUp: () => void
+  mic?: MicControls
 }) {
   const [text, setText] = React.useState("")
   const ref = React.useRef<HTMLOListElement>(null)
@@ -128,13 +132,16 @@ function LiveTranscript({
         ))}
         {n === 0 && (
           <li className="text-muted-foreground">
-            {onSay
+            {mic
+              ? "Słucham…"
+              : onSay
               ? "Wpisz, co mówi dzwoniący. Każda linijka to fragment z Whispera; etykiety liczy symulator ze słów kluczowych."
               : "Łączenie…"}
           </li>
         )}
       </ol>
-      {onSay && (
+      {mic && <MicBar {...mic} />}
+      {!mic && onSay && (
         <div className="flex flex-col gap-2 border-t border-red-200 pt-2 dark:border-red-900">
           <form
             className="flex gap-2"
@@ -368,6 +375,7 @@ export function IncidentDetails({
   onNotifyNext,
   onSay,
   onHangUp,
+  mic,
 }: DetailsActions & { incident: Incident }) {
   const [cancelling, setCancelling] = React.useState(false)
   const [reason, setReason] = React.useState("")
@@ -392,7 +400,7 @@ export function IncidentDetails({
         </div>
       )}
       {incident.callActive && (
-        <LiveTranscript incident={incident} onSay={incident.manual ? onSay : undefined} onHangUp={onHangUp} />
+        <LiveTranscript incident={incident} onSay={incident.manual ? onSay : undefined} onHangUp={onHangUp} mic={mic} />
       )}
       <section className="flex flex-col gap-1">
         <SectionLabel>Streszczenie (LLM)</SectionLabel>

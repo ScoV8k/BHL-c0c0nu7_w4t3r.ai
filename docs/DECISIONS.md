@@ -147,3 +147,17 @@
 - `data/eval/*.json`: 10 syntetycznych transkrypcji napisanych przez zespół (3 sceny demo z dokumentu architektury + trudne przypadki: poprawka adresu, brak adresu, halucynacje Whispera, wiele osób). Adresy to prawdziwe ulice Warszawy, zdarzenia są fikcyjne.
 
 - **Potok AI zapisuje wynik i działa w tle** (K1): `ai/worker.py` odpytuje backend (polling co 3 s, prosto i bez zmian w backendzie) zamiast webhooka. Jedna ścieżka zapisu: wynik idzie przez `POST /incidents/{id}/evaluate` z tokenem agenta. Powód pollingu: nie dotykamy backendu ani Whispera, a opóźnienie 3-6 s jest pomijalne wobec czasu LLM.
+
+## Rozmowa nagrywana na żywo podczas pokazu (2026-12-06)
+- Dashboard nagrywa mikrofon w przeglądarce (Web Audio), tnie mowę na fragmenty przy pauzach (0,7 s ciszy, max 10 s)
+  i wysyła je jako PCM 16 kHz mono int16 do `whisper/live_server.py` (port 8001, proxy Vite `/whisper`).
+  Bez webm i ffmpeg: surowe próbki trafiają prosto do faster-whisper.
+- Serwer Whispera nie pisze do bazy sam: tekst idzie do `POST /ingest/transcript` (jedna ścieżka zapisu).
+  Pierwszy fragment zakłada zgłoszenie, cisza i halucynacje (`ai/precleaner.py`) niczego nie tworzą.
+- Etykiety i streszczenie liczy `ai.worker` (Ollama + basal-omni) w pauzach rozmowy, reguły i powiadomienia backend.
+  Dashboard pokazuje zgłoszenie jako „czeka na ocenę AI”, dopóki worker go nie oceni.
+- Tekst wpisany ręcznie i „Symuluj rozmowę” zostają jako zapas, gdy nie ma mikrofonu albo modeli.
+- Uruchomienie na laptopie do pokazu (każde w osobnym terminalu, z katalogu projektu):
+  `python -m uvicorn backend.app.main:app --port 8000`, `python -m whisper.live_server`,
+  `python -m ai.worker --api http://localhost:8000 --basal`, `cd dashboard && npm run dev`, potem http://localhost:5173.
+  Mikrofon działa tylko na `localhost` (albo https).
