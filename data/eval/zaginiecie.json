@@ -1,0 +1,12 @@
+{
+  "name": "Zaginięcie seniora (miejsce bez numeru)",
+  "source": "call",
+  "chunks": [
+    "tata wyszedł z domu dwie godziny temu i nie wrócił ma alzheimera",
+    "ostatnio widziany w parku skaryszewskim przy stawie ma szarą kurtkę ma siedemdziesiąt osiem lat"
+  ],
+  "expected": {
+    "address": "Park Skaryszewski",
+    "victims": "1"
+  }
+}
