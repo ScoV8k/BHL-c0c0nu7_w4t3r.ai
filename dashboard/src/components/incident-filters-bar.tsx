@@ -57,9 +57,9 @@ export function IncidentFiltersBar({
   const set = (patch: Partial<IncidentFilters>) => onChange({ ...filters, ...patch })
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex items-center gap-2">
         <DropdownMenu>
-          <FilterButton label={SORT_LABEL[filters.sort]} />
+          <FilterButton label="Kolejność" />
           <DropdownMenuContent align="start" className="w-48">
             <DropdownMenuLabel>Kolejność</DropdownMenuLabel>
             <DropdownMenuSeparator />
@@ -127,11 +127,13 @@ export function IncidentFiltersBar({
       {!isDefaultFilters(filters) && (
         <Button
           variant="ghost"
-          size="sm"
-          className="ml-auto text-muted-foreground"
+          size="icon-sm"
+          className="ml-auto shrink-0 text-muted-foreground"
           onClick={() => onChange(DEFAULT_FILTERS)}
+          aria-label="Wyczyść filtry"
+          title="Wyczyść filtry"
         >
-          <XIcon /> Wyczyść
+          <XIcon />
         </Button>
       )}
     </div>
