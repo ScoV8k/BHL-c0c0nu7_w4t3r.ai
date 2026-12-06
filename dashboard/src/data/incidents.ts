@@ -1,0 +1,412 @@
+// Przykładowe (syntetyczne) dane do UI, w kształcie zgodnym z dokumentacją architektury
+// (docs: "Architektura systemu: lokalny AI do koordynacji zgłoszeń kryzysowych").
+// Docelowo przyjdą z backendu: GET /incidents, GET /resources, zdarzenia przez WebSocket /ws.
+
+export type Priority = "P1" | "P2" | "P3" | "P4"
+export type Scenario = 1 | 2 | 3 | 4
+export type IncidentStatus =
+  | "nowe"
+  | "ocenione"
+  | "przydzielone"
+  | "w_toku"
+  | "zakonczone"
+  | "anulowane"
+
+export type EventKind =
+  | "medyczne"
+  | "wypadek"
+  | "pozar"
+  | "zaginiecie"
+  | "skutki_zywiolu"
+  | "pomoc_codzienna"
+  | "inne"
+
+// Każde pole edytowalne: wartość + kto ją ustawił. AI nie nadpisuje pól ze źródłem "operator".
+export type FieldSource = "ai" | "operator"
+export type Field<T> = { value: T; source: FieldSource; at: string; author: string }
+
+// operator: wartość poprawiona przez operatora (pewność 1, reguły liczą się od nowa).
+type Label<T> = { value: T; confidence: number; operator?: boolean; at?: string }
+export type Labels = {
+  rodzaj_zdarzenia: Label<EventKind>
+  zagrozenie_zycia: Label<boolean>
+  czas_krytyczny: Label<boolean>
+  poszkodowani: Label<"0" | "1" | "2-5" | "6+"> // jak victims w bazie; "0" = brak poszkodowanych
+  bezpieczne_dla_wolontariusza: Label<boolean>
+  potrzebne_rece: Label<"mało" | "dużo">
+}
+
+// Luka w pomocy = ETA służb − okno krytyczne (gdy okno istnieje).
+export type HelpGap = { unit: string; etaMin: number; windowMin: number | null }
+
+export type AssignmentStatus =
+  | "proponowany"
+  | "powiadomiony"
+  | "zgoda"
+  | "odmowa"
+  | "brak_odpowiedzi"
+  | "w_toku"
+  | "zakonczony"
+  | "przerwany"
+
+export type Assignment = {
+  volunteer: string
+  skills: string[]
+  distanceKm: number
+  status: AssignmentStatus
+  notifiedAt?: number // kiedy wysłano SMS z propozycją (limit czasu na odpowiedź)
+}
+
+export type Incident = {
+  id: number
+  time: string
+  lat: number
+  lon: number
+  address: string
+  short: string
+  summary: string // streszczenie z LLM czyszczącego
+  transcript: string[] // fragmenty z Whispera
+  status: IncidentStatus
+  priority: Field<Priority>
+  kind: Field<EventKind>
+  scenario: Field<Scenario>
+  labels: Labels
+  reasons: string[] // z silnika reguł
+  gap: HelpGap | null
+  skillsRequired: string[]
+  volunteers: Assignment[]
+  volunteersPaused: boolean
+  unitsApproved: boolean
+  cancelReason?: string
+  // Rozmowa na żywo (symulator lub /ws): fragmenty dochodzą, pola zmieniają się w trakcie.
+  callActive?: boolean
+  manual?: boolean // rozmowa wpisywana ręcznie w symulatorze (operator pisze, co mówi dzwoniący)
+  transcriptAt?: string[] // godzina każdego fragmentu (transcript_chunks.czas)
+  located?: boolean // false = adres jeszcze nieustalony (bez pinezki na mapie)
+  problem?: string // SMS PROBLEM od wolontariusza: zgłoszenie wraca do kolejki operatora
+  noCandidates?: boolean // nikt wolny w zasięgu: decyzja operatora
+}
+
+export type UnitType = "karetka" | "straz" | "policja"
+export type UnitStatus = "wolna" | "wyslana" | "na_miejscu" | "powrot" | "niedostepna"
+export type Unit = {
+  id: string
+  type: UnitType
+  status: UnitStatus
+  lat: number
+  lon: number
+  incidentId?: number
+}
+
+// ---------- Etykiety do wyświetlania ----------
+
+// className: zwykły element (np. znacznik). activeClassName: wybrany przycisk w ToggleGroup,
+// z prefiksem data-[state=on], bo inaczej wygrywa wbudowane szare tło włączonego przycisku shadcn.
+export const PRIORITY_STYLE: Record<
+  Priority,
+  { color: string; text: string; className: string; activeClassName: string; label: string }
+> = {
+  P1: {
+    color: "#C62828", text: "#C62828", label: "Zagrożenie życia",
+    className: "bg-[#C62828] text-white",
+    activeClassName: "data-[state=on]:bg-[#C62828] data-[state=on]:text-white data-[state=on]:hover:bg-[#C62828]/90",
+  },
+  P2: {
+    color: "#C2410C", text: "#C2410C", label: "Pilne",
+    className: "bg-[#C2410C] text-white",
+    activeClassName: "data-[state=on]:bg-[#C2410C] data-[state=on]:text-white data-[state=on]:hover:bg-[#C2410C]/90",
+  },
+  P3: {
+    color: "#FACC15", text: "#854D0E", label: "Normalne",
+    className: "bg-[#FACC15] text-neutral-900",
+    activeClassName: "data-[state=on]:bg-[#FACC15] data-[state=on]:text-neutral-900 data-[state=on]:hover:bg-[#FACC15]/90",
+  },
+  P4: {
+    color: "#2E7D32", text: "#2E7D32", label: "Niskie",
+    className: "bg-[#2E7D32] text-white",
+    activeClassName: "data-[state=on]:bg-[#2E7D32] data-[state=on]:text-white data-[state=on]:hover:bg-[#2E7D32]/90",
+  },
+}
+
+export const SCENARIO_LABEL: Record<Scenario, string> = {
+  1: "Tylko wolontariusze",
+  2: "Most do przyjazdu służb",
+  3: "Wielu wolontariuszy",
+  4: "Tylko służby",
+}
+// Krótka wersja do wąskiej kolumny tabeli (pełna nazwa w liście rozwijanej i w szczegółach).
+export const SCENARIO_SHORT: Record<Scenario, string> = {
+  1: "Wolontariusze",
+  2: "Most do służb",
+  3: "Wielu wolont.",
+  4: "Służby",
+}
+
+export const STATUS_LABEL: Record<IncidentStatus, string> = {
+  nowe: "Nowe",
+  ocenione: "Ocenione",
+  przydzielone: "Przydzielone",
+  w_toku: "W toku",
+  zakonczone: "Zakończone",
+  anulowane: "Anulowane",
+}
+
+export const KIND_LABEL: Record<EventKind, string> = {
+  medyczne: "Medyczne",
+  wypadek: "Wypadek",
+  pozar: "Pożar",
+  zaginiecie: "Zaginięcie",
+  skutki_zywiolu: "Skutki żywiołu",
+  pomoc_codzienna: "Pomoc codzienna",
+  inne: "Inne",
+}
+
+export const LABEL_AXIS: Record<keyof Labels, string> = {
+  rodzaj_zdarzenia: "Rodzaj zdarzenia",
+  zagrozenie_zycia: "Zagrożenie życia",
+  czas_krytyczny: "Czas krytyczny",
+  poszkodowani: "Poszkodowani",
+  bezpieczne_dla_wolontariusza: "Bezpieczne dla wolontariusza",
+  potrzebne_rece: "Potrzebne ręce",
+}
+
+export const ASSIGNMENT_LABEL: Record<AssignmentStatus, string> = {
+  proponowany: "Proponowany",
+  powiadomiony: "Powiadomiony",
+  zgoda: "Zgoda",
+  odmowa: "Odmowa",
+  brak_odpowiedzi: "Brak odpowiedzi",
+  w_toku: "W toku",
+  zakonczony: "Zakończony",
+  przerwany: "Przerwany",
+}
+
+export const UNIT_TYPE_LABEL: Record<UnitType, string> = {
+  karetka: "Karetka",
+  straz: "Straż",
+  policja: "Policja",
+}
+
+export const UNIT_STATUS_LABEL: Record<UnitStatus, string> = {
+  wolna: "Wolna",
+  wyslana: "W drodze",
+  na_miejscu: "Na miejscu",
+  powrot: "Powrót",
+  niedostepna: "Niedostępna",
+}
+
+// Pewność poniżej progu: pole dostaje znacznik "do sprawdzenia".
+export const CONFIDENCE_REVIEW_THRESHOLD = 0.6
+
+// Scenariusze, w których działają wolontariusze / służby.
+export const usesVolunteers = (s: Scenario) => s !== 4
+export const usesServices = (s: Scenario) => s === 2 || s === 4
+
+// ---------- Dane przykładowe ----------
+
+const ai = <T,>(value: T, at: string): Field<T> => ({ value, source: "ai", at, author: "AI" })
+// Godziny danych przykładowych liczone wstecz od otwarcia aplikacji ("X minut temu"),
+// żeby nowe rozmowy z symulatora były zawsze najnowsze w tabeli.
+function ago(min: number) {
+  const d = new Date(Date.now() - min * 60_000)
+  return d.toTimeString().slice(0, 5)
+}
+
+export const INCIDENTS: Incident[] = [
+  {
+    id: 31, time: ago(3), lat: 52.2365, lon: 21.055, address: "ul. Wał Miedzeszyński 120, Praga-Południe",
+    short: "Mężczyzna zasłabł, nie reaguje",
+    summary: "Mężczyzna ok. 60 lat zasłabł na klatce schodowej, nie reaguje na głos. Żona jest przy nim, oddech słaby.",
+    transcript: [
+      "Halo, mój mąż upadł na schodach i nie odpowiada.",
+      "Oddycha, ale bardzo słabo. Ma około sześćdziesięciu lat.",
+      "Wał Miedzeszyński 120, klatka B, drugie piętro.",
+    ],
+    status: "ocenione",
+    priority: ai("P1", ago(3)),
+    kind: ai("medyczne", ago(3)),
+    scenario: ai(2, ago(3)),
+    labels: {
+      rodzaj_zdarzenia: { value: "medyczne", confidence: 0.91 },
+      zagrozenie_zycia: { value: true, confidence: 0.87 },
+      czas_krytyczny: { value: true, confidence: 0.8 },
+      poszkodowani: { value: "1", confidence: 0.95 },
+      bezpieczne_dla_wolontariusza: { value: true, confidence: 0.93 },
+      potrzebne_rece: { value: "mało", confidence: 0.88 },
+    },
+    reasons: ["zagrożenie życia", "czas krytyczny", "ETA służb 28 min > okno 10 min"],
+    gap: { unit: "Karetka", etaMin: 28, windowMin: 10 },
+    skillsRequired: ["pierwsza_pomoc"],
+    volunteers: [
+      { volunteer: "Anna K.", skills: ["pierwsza_pomoc"], distanceKm: 0.6, status: "zgoda" },
+      { volunteer: "Piotr W.", skills: ["pierwsza_pomoc", "samochod"], distanceKm: 1.1, status: "odmowa" },
+    ],
+    volunteersPaused: false,
+    unitsApproved: false,
+  },
+  {
+    id: 30, time: ago(6), lat: 52.226, lon: 21.062, address: "ul. Nadwiślańska 14, Saska Kępa",
+    short: "Osoba nieprzytomna, karetka blisko",
+    summary: "Kobieta ok. 70 lat straciła przytomność w sklepie. Świadkowie układają ją w pozycji bezpiecznej.",
+    transcript: ["Pani upadła przy kasie i nie reaguje.", "Sklep na Nadwiślańskiej 14."],
+    status: "nowe",
+    priority: ai("P1", ago(6)),
+    kind: ai("medyczne", ago(6)),
+    scenario: ai(4, ago(6)),
+    labels: {
+      rodzaj_zdarzenia: { value: "medyczne", confidence: 0.89 },
+      zagrozenie_zycia: { value: true, confidence: 0.82 },
+      czas_krytyczny: { value: true, confidence: 0.78 },
+      poszkodowani: { value: "1", confidence: 0.97 },
+      bezpieczne_dla_wolontariusza: { value: true, confidence: 0.9 },
+      potrzebne_rece: { value: "mało", confidence: 0.9 },
+    },
+    reasons: ["zagrożenie życia", "czas krytyczny", "ETA służb 6 min ≤ okno 10 min"],
+    gap: { unit: "Karetka", etaMin: 6, windowMin: 10 },
+    skillsRequired: ["pierwsza_pomoc"],
+    volunteers: [],
+    volunteersPaused: false,
+    unitsApproved: false,
+  },
+  {
+    id: 29, time: ago(8), lat: 52.205, lon: 21.048, address: "ul. Czerniakowska 210, Mokotów",
+    short: "Zalana piwnica, prośba o pomoc w sprzątaniu",
+    summary: "Po powodzi zalana piwnica w bloku. Mieszkańcy proszą o pomoc w wynoszeniu rzeczy i sprzątaniu. Nikt nie jest zagrożony.",
+    transcript: ["Mamy zalaną piwnicę, woda już opada.", "Potrzebujemy rąk do wynoszenia rzeczy."],
+    status: "przydzielone",
+    priority: ai("P3", ago(8)),
+    kind: ai("skutki_zywiolu", ago(8)),
+    scenario: ai(1, ago(8)),
+    labels: {
+      rodzaj_zdarzenia: { value: "skutki_zywiolu", confidence: 0.94 },
+      zagrozenie_zycia: { value: false, confidence: 0.96 },
+      czas_krytyczny: { value: false, confidence: 0.92 },
+      poszkodowani: { value: "1", confidence: 0.55 },
+      bezpieczne_dla_wolontariusza: { value: true, confidence: 0.9 },
+      potrzebne_rece: { value: "mało", confidence: 0.71 },
+    },
+    reasons: ["brak zagrożenia życia", "skutki żywiołu, bezpieczne dla wolontariusza"],
+    gap: null,
+    skillsRequired: ["sprzatanie", "noszenie"],
+    volunteers: [
+      { volunteer: "Marek Z.", skills: ["sprzatanie", "noszenie"], distanceKm: 0.9, status: "zgoda" },
+      { volunteer: "Ola P.", skills: ["sprzatanie"], distanceKm: 1.4, status: "brak_odpowiedzi" },
+      { volunteer: "Kuba L.", skills: ["noszenie"], distanceKm: 1.8, status: "zgoda" },
+    ],
+    volunteersPaused: false,
+    unitsApproved: false,
+  },
+  {
+    id: 28, time: ago(10), lat: 52.288, lon: 20.94, address: "Las Bielański, Bielany",
+    short: "Zaginiony 8-latek w okolicy lasu",
+    summary: "Ośmioletni chłopiec nie wrócił z placu zabaw przy lesie. Rodzice szukają od godziny. Potrzebna grupa poszukiwawcza.",
+    transcript: ["Syn wyszedł na plac zabaw przy lesie i nie wrócił.", "Ma osiem lat, czerwona kurtka."],
+    status: "w_toku",
+    priority: ai("P2", ago(10)),
+    kind: ai("zaginiecie", ago(10)),
+    scenario: ai(3, ago(10)),
+    labels: {
+      rodzaj_zdarzenia: { value: "zaginiecie", confidence: 0.96 },
+      zagrozenie_zycia: { value: false, confidence: 0.58 },
+      czas_krytyczny: { value: true, confidence: 0.74 },
+      poszkodowani: { value: "1", confidence: 0.98 },
+      bezpieczne_dla_wolontariusza: { value: true, confidence: 0.85 },
+      potrzebne_rece: { value: "dużo", confidence: 0.92 },
+    },
+    reasons: ["czas krytyczny", "potrzebne ręce: dużo", "zagrożenie życia do sprawdzenia → priorytet zachowawczy"],
+    gap: null,
+    skillsRequired: ["poszukiwania"],
+    volunteers: [
+      { volunteer: "Ewa M.", skills: ["poszukiwania"], distanceKm: 0.8, status: "w_toku" },
+      { volunteer: "Tomek R.", skills: ["poszukiwania", "samochod"], distanceKm: 1.2, status: "w_toku" },
+      { volunteer: "Kasia B.", skills: ["poszukiwania"], distanceKm: 2.0, status: "zgoda" },
+      { volunteer: "Adam N.", skills: ["poszukiwania"], distanceKm: 2.3, status: "powiadomiony" },
+      { volunteer: "Zosia D.", skills: ["poszukiwania"], distanceKm: 2.9, status: "odmowa" },
+    ],
+    volunteersPaused: false,
+    unitsApproved: false,
+  },
+  {
+    id: 27, time: ago(14), lat: 52.243, lon: 21.023, address: "Bulwar Flotylli Wiślanej, Śródmieście",
+    short: "Mężczyzna w nurcie rzeki",
+    summary: "Świadek widzi mężczyznę w nurcie Wisły, trzyma się gałęzi przy bulwarze. Niebezpieczne dla osób postronnych.",
+    transcript: ["Ktoś jest w wodzie przy bulwarze!", "Trzyma się gałęzi, nurt jest silny."],
+    status: "przydzielone",
+    priority: ai("P1", ago(14)),
+    kind: ai("skutki_zywiolu", ago(14)),
+    scenario: ai(4, ago(14)),
+    labels: {
+      rodzaj_zdarzenia: { value: "skutki_zywiolu", confidence: 0.83 },
+      zagrozenie_zycia: { value: true, confidence: 0.97 },
+      czas_krytyczny: { value: true, confidence: 0.95 },
+      poszkodowani: { value: "1", confidence: 0.93 },
+      bezpieczne_dla_wolontariusza: { value: false, confidence: 0.98 },
+      potrzebne_rece: { value: "mało", confidence: 0.8 },
+    },
+    reasons: ["zagrożenie życia", "niebezpieczne dla wolontariusza → tylko służby"],
+    gap: { unit: "Straż (ratownictwo wodne)", etaMin: 7, windowMin: null },
+    skillsRequired: [],
+    volunteers: [],
+    volunteersPaused: false,
+    unitsApproved: true,
+  },
+  {
+    id: 26, time: ago(17), lat: 52.279, lon: 21.055, address: "ul. Kondratowicza 20, Targówek",
+    short: "Senior potrzebuje dostarczenia leków",
+    summary: "Senior odcięty od apteki przez zalaną drogę, kończą mu się leki na serce. Prosi o dowiezienie.",
+    transcript: ["Nie mogę dojść do apteki, droga zalana.", "Kończą mi się leki na serce."],
+    status: "w_toku",
+    priority: ai("P3", ago(17)),
+    kind: ai("pomoc_codzienna", ago(17)),
+    scenario: ai(1, ago(17)),
+    labels: {
+      rodzaj_zdarzenia: { value: "pomoc_codzienna", confidence: 0.9 },
+      zagrozenie_zycia: { value: false, confidence: 0.81 },
+      czas_krytyczny: { value: false, confidence: 0.66 },
+      poszkodowani: { value: "1", confidence: 0.97 },
+      bezpieczne_dla_wolontariusza: { value: true, confidence: 0.94 },
+      potrzebne_rece: { value: "mało", confidence: 0.93 },
+    },
+    reasons: ["pomoc codzienna", "bezpieczne dla wolontariusza"],
+    gap: null,
+    skillsRequired: ["transport", "opieka"],
+    volunteers: [{ volunteer: "Jan S.", skills: ["transport", "samochod"], distanceKm: 1.6, status: "w_toku" }],
+    volunteersPaused: false,
+    unitsApproved: false,
+  },
+  {
+    id: 25, time: ago(24), lat: 52.257, lon: 20.985, address: "ul. Dzielna 7, Muranów",
+    short: "Zalana klatka schodowa, prośba o pompę",
+    summary: "Woda na parterze klatki schodowej po awarii studzienki. Wolontariusze potwierdzili zakończenie SMS-em KONIEC.",
+    transcript: ["Na klatce stoi woda po kostki.", "Potrzebna pompa albo pomoc w wybieraniu wody."],
+    status: "zakonczone",
+    priority: ai("P4", ago(24)),
+    kind: ai("skutki_zywiolu", ago(24)),
+    scenario: ai(1, ago(24)),
+    labels: {
+      rodzaj_zdarzenia: { value: "skutki_zywiolu", confidence: 0.88 },
+      zagrozenie_zycia: { value: false, confidence: 0.97 },
+      czas_krytyczny: { value: false, confidence: 0.95 },
+      poszkodowani: { value: "1", confidence: 0.6 },
+      bezpieczne_dla_wolontariusza: { value: true, confidence: 0.91 },
+      potrzebne_rece: { value: "mało", confidence: 0.84 },
+    },
+    reasons: ["brak zagrożenia życia", "skutki żywiołu, bezpieczne dla wolontariusza"],
+    gap: null,
+    skillsRequired: ["sprzatanie"],
+    volunteers: [{ volunteer: "Marta G.", skills: ["sprzatanie"], distanceKm: 0.7, status: "zakonczony" }],
+    volunteersPaused: false,
+    unitsApproved: false,
+  },
+]
+
+export const UNITS: Unit[] = [
+  { id: "K-01", type: "karetka", status: "na_miejscu", lat: 52.2332, lon: 20.998, incidentId: undefined },
+  { id: "K-02", type: "karetka", status: "wyslana", lat: 52.2183, lon: 21.031 },
+  { id: "K-03", type: "karetka", status: "wolna", lat: 52.2245, lon: 21.071 },
+  { id: "K-04", type: "karetka", status: "powrot", lat: 52.268, lon: 21.012 },
+  { id: "S-01", type: "straz", status: "wyslana", lat: 52.2475, lon: 21.031, incidentId: 27 },
+  { id: "S-02", type: "straz", status: "wolna", lat: 52.209, lon: 20.985 },
+  { id: "P-01", type: "policja", status: "na_miejscu", lat: 52.2865, lon: 20.948, incidentId: 28 },
+  { id: "P-02", type: "policja", status: "wolna", lat: 52.255, lon: 21.045 },
+]

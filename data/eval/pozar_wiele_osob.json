@@ -1,0 +1,12 @@
+{
+  "name": "Pożar, wiele osób",
+  "source": "call",
+  "chunks": [
+    "pali się mieszkanie na trzecim piętrze grochowska sto dwadzieścia",
+    "dużo dymu na klatce sąsiedzi nie mogą zejść jest ich chyba z sześć osób na górze"
+  ],
+  "expected": {
+    "address": "Grochowska 120",
+    "victims": "6+"
+  }
+}

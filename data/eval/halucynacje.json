@@ -1,0 +1,13 @@
+{
+  "name": "Cisza i halucynacje Whispera",
+  "source": "call",
+  "chunks": [
+    "Dziękuję za obejrzenie. Napisy stworzone przez społeczność Amara.org",
+    "dzień dobry dzwonię bo drzewo spadło na ulicę puławska trzysta",
+    "nikomu nic się nie stało tylko blokuje przejazd [MUZYKA]"
+  ],
+  "expected": {
+    "address": "Puławska 300",
+    "victims": "0"
+  }
+}
