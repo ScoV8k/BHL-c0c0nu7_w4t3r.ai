@@ -14,6 +14,9 @@ export const actions = {
       wersja: i.version,
       author: source === "operator" ? OPERATOR : "symulator",
     }),
+  // Kilka pól pod rząd: każdy zapis podbija wersję, więc następny dostaje wersję z poprzedniej odpowiedzi.
+  patchOperator: (id: number, version: number, field: string, value: unknown) =>
+    api.patch<{ version: number }>(`/incidents/${id}`, { pole: field, wartosc: value, zrodlo: "operator", wersja: version, author: OPERATOR }),
   patchAt: (id: number, version: number, field: string, value: unknown) =>
     api.patch<{ version: number }>(`/incidents/${id}`, { pole: field, wartosc: value, zrodlo: "ai", wersja: version, author: "symulator" }),
   cancel: (id: number, reason: string) => api.post(`/incidents/${id}/cancel`, { reason, actor: OPERATOR }),

@@ -29,11 +29,9 @@ export function MicBar({ level, pending, onStop }: MicControls) {
         <span className="flex items-center gap-1.5 text-xs text-muted-foreground" aria-live="polite">
           {pending > 0 ? (
             <>
-              <Loader2Icon className="size-3 animate-spin" aria-hidden="true" /> Whisper przepisuje fragment…
+              <Loader2Icon className="size-3 animate-spin" aria-hidden="true" /> przepisywanie…
             </>
-          ) : (
-            "Fragment idzie do Whispera po każdej pauzie w mowie."
-          )}
+          ) : null}
         </span>
         <Button variant="outline" size="sm" className="shrink-0 bg-background" onClick={onStop}>
           <PhoneOffIcon /> Zakończ rozmowę

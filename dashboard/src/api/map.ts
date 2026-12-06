@@ -44,9 +44,44 @@ function labels(raw: Row | undefined): Labels {
   return out as Labels
 }
 
-// Uzasadnienie z silnika reguł przychodzi jako klucze (life_danger, accident) albo zdania: tłumaczymy klucze.
-const reason = (r: string) =>
-  (LABEL_AXIS as Record<string, string>)[r]?.toLowerCase() ?? (KIND_LABEL as Record<string, string>)[r]?.toLowerCase() ?? r
+// Uzasadnienie z silnika reguł (backend/app/rules.py): identyfikatory reguł z rules.yaml tłumaczymy na krótkie
+// polskie powody dla operatora. Pomijamy to, co panel pokazuje gdzie indziej: punkty, scenariusz (znaczek),
+// ETA i okno (ramka luki) oraz etykiety do sprawdzenia (oznaczone przy etykiecie).
+const RULE: Record<string, string> = {
+  life_danger: "zagrożenie życia",
+  critical_time: "czas krytyczny",
+  injured_people_2_5: "2–5 poszkodowanych",
+  injured_people_6_plus: "6+ poszkodowanych",
+  event_medical: "zdarzenie medyczne",
+  rodzaj_skutki_zywiolu: "skutki żywiołu",
+  trapped: "osoby odcięte",
+  escalating: "zagrożenie narasta",
+  vulnerable_child: "dziecko",
+  vulnerable_senior: "senior lub osoba chora",
+  extra_hazard: "dodatkowe zagrożenie",
+  zycie: "zagrożenie życia",
+  zatrzymanie: "zatrzymanie krążenia",
+  drowning: "tonięcie",
+  odciety_narasta: "odcięci, zagrożenie narasta",
+  dziecko_uwiezione: "dziecko uwięzione",
+  dziecko_odciete_narasta: "dziecko odcięte, zagrożenie narasta",
+  address_uncertain: "adres niepewny",
+  fire: "pożar",
+  niebezpieczne: "niebezpiecznie dla wolontariusza",
+  sprzet_tylko_sluzby: "sprzęt tylko dla służb",
+}
+const SKIP = [/^scenariusz \d \(/, /^ETA służb /, /^etykieta do sprawdzenia:/]
+export function reason(r: string): string | null {
+  if (SKIP.some((re) => re.test(r))) return null
+  const pts = r.match(/^(\w+) \(\+\d+\)$/)
+  if (pts) return RULE[pts[1]] ?? pts[1]
+  const hard = r.match(/^reguła twarda (\w+): min (P\d)$/)
+  if (hard) return `min. ${hard[2]}: ${RULE[hard[1]] ?? hard[1]}`
+  const blocked = r.match(/^wolontariusze zablokowani: (.+)$/)
+  if (blocked) return `bez wolontariuszy: ${blocked[1].split(", ").map((b) => RULE[b] ?? b).join(", ")}`
+  if (r.startsWith("scenariusz 2 odpada:")) return r.replace("scenariusz 2 odpada:", "most do służb odpada:")
+  return (LABEL_AXIS as Record<string, string>)[r]?.toLowerCase() ?? (KIND_LABEL as Record<string, string>)[r]?.toLowerCase() ?? r
+}
 
 export function assignment(a: Row): Assignment {
   return {
@@ -86,7 +121,7 @@ export function incident(r: Row): Incident {
     kind: field<EventKind>(f.kind, l.event_type.value),
     scenario: field(f.scenario, 4),
     labels: l,
-    reasons: (ev.reasons ?? []).map(reason),
+    reasons: (ev.reasons ?? []).map(reason).filter((x: string | null): x is string => x != null),
     gap: ev.gap ? { unit: cap(ev.gap.unit ?? "karetka"), etaMin: ev.gap.eta_min, windowMin: ev.gap.window_min ?? null } : null,
     skillsRequired: ev.skills_required ?? [],
     volunteers: (r.assignments ?? []).map(assignment),

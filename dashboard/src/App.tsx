@@ -20,6 +20,7 @@ import { skillsText } from "@/data/volunteers"
 import { NewNumberPanel } from "@/components/new-number-panel"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { INCIDENTS, UNIT_TYPE_LABEL, type Incident } from "@/data/incidents"
+import { byOperator } from "@/lib/fields"
 import { UnitCounters } from "@/components/unit-counters"
 import { describePatch, type AuditEntry, type LogFn } from "@/lib/audit"
 import { applyOverrides, mergePatch, type IncidentPatch } from "@/lib/overrides"
@@ -191,6 +192,21 @@ export default function App() {
       }
     },
     [updateIncident, log, release, releaseVolunteers, live, changeInApi],
+  )
+  // Operator zatwierdza ocenę AI: priorytet, rodzaj i scenariusz zapisane jako jego decyzja (AI ich już nie zmieni).
+  const confirmAssessment = React.useCallback(
+    async (i: Incident) => {
+      const fields = (["priority", "kind", "scenario"] as const).filter((f) => i[f].source !== "operator")
+      if (!live) return changeByOperator(i.id, Object.fromEntries(fields.map((f) => [f, byOperator(i[f].value)])) as IncidentPatch)
+      try {
+        let version = i.version ?? 0
+        for (const f of fields) version = (await actions.patchOperator(i.id, version, f, i[f].value)).version
+      } catch (e) {
+        setNotice(`Nie zatwierdzono (#${i.id}): ${e instanceof Error ? e.message : String(e)}`)
+      }
+      await refresh()
+    },
+    [live, changeByOperator, refresh],
   )
   // Wysyłka jednostek: operator zatwierdza propozycję (akcja groźna = zgoda człowieka).
   const dispatchUnits = (i: Incident) => {
@@ -418,6 +434,7 @@ export default function App() {
                   onSay={(text) => (live ? apiCalls.say(selected.id, text) : sim.say(selected.id, text))}
                   onHangUp={() => (live ? apiCalls.hangUp(selected.id) : sim.hangUp(selected.id))}
                   mic={selected.id === mic.incidentId && mic.state === "recording" ? micControls : undefined}
+                  onConfirm={() => void confirmAssessment(selected)}
                   onClose={() => setSelectedId(null)}
                 />
               </aside>
