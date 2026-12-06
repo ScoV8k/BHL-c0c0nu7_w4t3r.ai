@@ -431,3 +431,39 @@ def test_koniec_with_attached_unit_does_not_close_and_does_not_roll_back_sms(emp
     assert repo.list_sms(phone=phone)[0]["body"] == "Dziękujemy! Zadanie zamknięte."
     repo.close_incident(iid, "operator:ala", approved_by="operator:ala")         # operator zamyka sam
     assert repo.get_incident(iid)["status"] == "zakonczone"
+
+
+# ---- AI poprawia własne dane, ale nie dane operatora
+def test_ai_overwrites_its_own_address_and_victims(empty_db):
+    iid = repo.create_incident()
+    repo.evaluate_incident(iid, None, {"address": "Długa 12", "victims": "1"})
+    repo.evaluate_incident(iid, None, {"address": "Długa 14", "victims": "2-5"})
+    inc = repo.get_incident(iid)
+    assert (inc["address"], inc["victims"]) == ("Długa 14", "2-5") and inc["suggestions"] == []
+    assert inc["fields"]["address"]["source"] == "ai" and inc["fields"]["address"]["value"] == "Długa 14"
+
+
+def test_ai_does_not_overwrite_operator_address(empty_db):
+    iid = repo.create_incident()
+    repo.evaluate_incident(iid, None, {"address": "Długa 12"})
+    repo.update_field(iid, "address", "Długa 21", "operator", repo.get_incident(iid)["version"], "operator:ala")
+    repo.evaluate_incident(iid, None, {"address": "Długa 12a"})
+    inc = repo.get_incident(iid)
+    assert inc["address"] == "Długa 21" and inc["fields"]["address"]["source"] == "operator"
+    assert [s["field"] for s in inc["suggestions"]] == ["address"] and inc["suggestions"][0]["value"] == "Długa 12a"
+
+
+def test_address_with_unknown_source_is_protected(empty_db):
+    iid = repo.create_incident(address="Solec 18")                              # np. seed: brak źródła w fields
+    repo.evaluate_incident(iid, None, {"address": "Solec 81"})
+    inc = repo.get_incident(iid)
+    assert inc["address"] == "Solec 18" and len(inc["suggestions"]) == 1
+
+
+def test_same_ai_value_creates_no_suggestion_and_victims_validated(empty_db):
+    iid = repo.create_incident()
+    repo.evaluate_incident(iid, None, {"address": "Długa 12"})
+    repo.evaluate_incident(iid, None, {"address": "Długa 12"})
+    assert repo.get_incident(iid)["suggestions"] == []
+    with pytest.raises(repo.RuleViolation):
+        repo.evaluate_incident(iid, None, {"victims": "dużo"})

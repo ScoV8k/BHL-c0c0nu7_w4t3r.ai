@@ -56,6 +56,9 @@ Dokument: "każde edytowalne pole ma cztery części: wartość, źródło, czas
 
 Pola: `priority` (P1..P4), `kind` (rodzaj_zdarzenia), `scenario` (1..4), `units_needed`. Zwykłe pola
 (`address`, `lat`, `lon`, `short`, `victims`, `volunteers_needed`) są osobnymi kolumnami; ich zmiany śledzi `audit_log`.
+`address` i `victims` zostają kolumnami, ale ich źródło trzyma `fields.address` / `fields.victims` (ten sam kształt
+`{value, source, at, author}`). AI nadpisuje wartość tylko wtedy, gdy poprzednią wpisało AI; gdy ustawił ją operator
+(albo źródło jest nieznane), AI dopisuje wyłącznie sugestię. Schemat bazy się nie zmienia.
 `priority_rank` to generowana kolumna z `fields` (do sortowania i indeksu bez parsowania JSON).
 
 ### Etykiety, wynik silnika, notatki
