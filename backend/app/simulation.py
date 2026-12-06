@@ -221,19 +221,8 @@ def _ai(incident_id):
 
 
 # ---------------------------------------------------------------- 2. rozmowa SMS z wolontariuszem (mock)
-CONSENT = ("Dzień dobry, tu system wolontariuszy. Czy zgadzasz się na kontakt SMS i zapis danych do koordynacji pomocy? "
-           "Odpisz TAK lub NIE.")
-OPEN_QUESTION = "Ostatnie pytanie: napisz krótko, co umiesz i w jakiej dzielnicy mieszkasz."
-DONE = "Dziękujemy, profil zapisany. Napiszemy, gdy ktoś w pobliżu będzie potrzebował pomocy. Komendy: TAK, NIE, KONIEC, PROBLEM, STOP."
-# Te same pytania co dashboard/src/sms/quiz.ts.
-QUESTIONS = [
-    "1/6 Pierwsza pomoc: A) kurs z certyfikatem w ostatnich 2 latach, B) starszy kurs, C) brak",
-    "2/6 Masz samochód i prawo jazdy? A) tak, B) nie",
-    "3/6 Kiedy możesz pomagać? A) w dzień, B) wieczorem, C) w weekendy, D) o każdej porze",
-    "4/6 Jak daleko możesz dojechać? A) 1 km, B) 3 km, C) 10 km",
-    "5/6 Czym możesz się zająć? Można kilka liter. A) sprzątanie i noszenie, B) opieka, C) poszukiwania, D) transport",
-    "6/6 Masz ograniczenia zdrowotne? A) nie, B) nie mogę dźwigać, C) inne",
-]
+# Mock to tylko odpowiedzi wolontariusza (gotowa persona). Pytania, zgoda, profil i aktywacja: repo.handle_sms
+# (backend/app/registration.py), tak samo jak dla prawdziwego SMS-a.
 DISTRICTS = [("Bielany", 52.2836, 20.9603), ("Mokotów", 52.1934, 21.0337), ("Wola", 52.2363, 20.9667),
              ("Praga-Południe", 52.2392, 21.0828), ("Praga-Północ", 52.2575, 21.0331), ("Żoliborz", 52.2683, 20.9840),
              ("Śródmieście", 52.2297, 21.0122), ("Targówek", 52.2899, 21.0496), ("Ochota", 52.2121, 20.9724),
@@ -254,9 +243,6 @@ PERSONAS = [
     (["B", "A", "C", "C", "C", "A"], "chodzę po górach, mogę pomóc w poszukiwaniach"),
     (["C", "A", "B", "C", "A", "A"], "mam auto, mogę pomóc przy sprzątaniu po zalaniu"),
 ]
-AVAILABILITY = {"A": "w dzień", "B": "wieczorem", "C": "w weekendy", "D": "o każdej porze"}
-LIMITS = {"A": "brak", "B": "nie może dźwigać", "C": "inne (do wyjaśnienia)"}
-QUIZ_KEYS = ["pierwsza_pomoc", "samochod", "dostepnosc", "zasieg", "zadania", "ograniczenia"]
 
 
 def _labels_from(letters):
@@ -309,8 +295,7 @@ def start_volunteer(task=True):
 def _run_volunteer(job, task):
     pause = lambda: time.sleep(SMS_PAUSE_S)                   # noqa: E731
     letters, about = random.choice(PERSONAS)
-    labels = _labels_from(letters)
-    district, lat, lon = random.choice(DISTRICTS)               # pozycja = środek dzielnicy z odpowiedzi otwartej
+    district = random.choice(DISTRICTS)[0]                    # pozycję (środek dzielnicy) ustawi backend z odpowiedzi
     phone = f"+48513{random.randint(0, 999999):06d}"
     while repo.get_volunteer(phone=phone):
         phone = f"+48513{random.randint(0, 999999):06d}"
@@ -319,32 +304,25 @@ def _run_volunteer(job, task):
     def vin(text):
         repo.log_sms("in", "wolontariusz", phone, text, job["volunteer_id"])
 
-    def vout(text):
-        repo.log_sms("out", "wolontariusz", phone, text, job["volunteer_id"])
+    def sms(text):
+        repo.handle_sms(phone, text, "wolontariusz")
+        pause()
 
-    # --- rejestracja: START przez prawdziwą obsługę SMS (profil 'oczekuje')
+    # --- rejestracja: każda odpowiedź przez prawdziwą obsługę SMS (zgoda -> 6 pytań -> pytanie otwarte -> aktywacja)
     job["step"] = "rejestracja: START"
     res = repo.handle_sms(phone, "START", "wolontariusz")
     job["volunteer_id"] = vid = res["volunteer_id"]
     pause()
-    vout(CONSENT); pause()
-    vin("TAK")
-    repo.record_consent(vid, "agent")
-    pause()
+    job["step"] = "rejestracja: zgoda"
+    sms("TAK")
     job["step"] = "rejestracja: quiz"
-    for i, (q, a) in enumerate(zip(QUESTIONS, letters)):
-        vout(("Dziękujemy. 6 krótkich pytań. " if i == 0 else "") + q); pause()
-        vin(a); pause()
-    vout(OPEN_QUESTION); pause()
-    open_answer = f"Mieszkam {LIVES_IN[district]}, {about}."
-    vin(open_answer); pause()
-    repo.update_volunteer_profile(vid, "agent", name=random.choice(NAMES), labels=labels, lat=lat, lon=lon,
-                                  max_distance_km={"A": 1, "B": 3, "C": 10}[letters[3]], trust_level=1, profile={
-                                      "dostepnosc": AVAILABILITY[letters[2]], "ograniczenia": LIMITS[letters[5]],
-                                      "rejon": district, "uwagi": f"„{open_answer}” (profil z rozmowy SMS, symulacja)",
-                                      "quiz": dict(zip(QUIZ_KEYS, letters))})
-    repo.activate_volunteer(vid, "agent")
-    vout(DONE)
+    for a in letters:
+        sms(a)
+    sms(f"Mieszkam {LIVES_IN[district]}, {about}.")
+    v = repo.get_volunteer(vid)
+    if v["status"] != "aktywny":
+        raise repo.RuleViolation(f"rejestracja nie skończyła się aktywacją (status {v['status']})")
+    repo.update_volunteer_profile(vid, "symulator", name=random.choice(NAMES))
     if not task:
         job["step"] = "gotowe (sama rejestracja)"
         return

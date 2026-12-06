@@ -40,12 +40,12 @@ OPEN_STEP = len(QUESTIONS) + 1
 DISTRICTS = [
     (r"bielan", "Bielany", 52.2836, 20.9603), (r"mokotow", "Mokotów", 52.1934, 21.0337),
     (r"\bwol[iaey]\b", "Wola", 52.2363, 20.9667), (r"ursynow", "Ursynów", 52.1494, 21.0453),
-    (r"prag[aie].*pol|grochow|saska", "Praga-Południe", 52.2392, 21.0828), (r"prag[aie]", "Praga-Północ", 52.2575, 21.0331),
+    (r"pra(g[aeiy]|dze).*poludn|grochow|saska", "Praga-Południe", 52.2392, 21.0828), (r"pra(g[aeiy]|dze)", "Praga-Północ", 52.2575, 21.0331),
     (r"zoliborz", "Żoliborz", 52.2683, 20.9840), (r"srodmie", "Śródmieście", 52.2297, 21.0122),
     (r"targow", "Targówek", 52.2899, 21.0496), (r"bemow", "Bemowo", 52.2541, 20.9124),
-    (r"ochot", "Ochota", 52.2121, 20.9724), (r"wloch", "Włochy", 52.1946, 20.9300),
+    (r"ocho(t|ci)", "Ochota", 52.2121, 20.9724), (r"wloch", "Włochy", 52.1946, 20.9300),
     (r"wilanow", "Wilanów", 52.1650, 21.0905), (r"wawer|wawrz", "Wawer", 52.1965, 21.1771),
-    (r"bialolek", "Białołęka", 52.3187, 20.9706), (r"ursus", "Ursus", 52.1953, 20.8838),
+    (r"bialol[ae]k|bialolec", "Białołęka", 52.3187, 20.9706), (r"ursus", "Ursus", 52.1953, 20.8838),
     (r"rembert", "Rembertów", 52.2603, 21.1452), (r"wesol", "Wesoła", 52.2462, 21.2278),
 ]
 

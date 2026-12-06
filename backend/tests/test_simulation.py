@@ -139,8 +139,11 @@ def test_volunteer_gets_task_only_if_matching_passes(seeded_db, fast):
         job = sim._new_job("volunteer", task=True)
         sim._run_volunteer(job, True)
         v = repo.get_volunteer(job["volunteer_id"])
-        assert v["status"] == "aktywny" and v["consent_at"] and v["profile"]["quiz"] and v["profile"]["rejon"]
-        assert len([s for s in repo.list_sms(phone=v["phone"], limit=100) if s["direction"] == "in"]) >= 9
+        assert v["status"] == "aktywny" and v["consent_at"] and v["profile"]["rejon"] and v["labels"] and v["lat"]
+        assert "reg_step" not in v["profile"]                     # rejestrację przeprowadził backend do końca
+        sms = repo.list_sms(phone=v["phone"], limit=100)
+        assert len([s for s in sms if s["direction"] == "in"]) >= 9
+        assert sum("Czy zgadzasz się" in s["body"] for s in sms) == 1          # pytania zadaje backend, raz
         if job["incident_id"] is None:
             assert "brak zgłoszenia w zasięgu" in job["step"]
             continue

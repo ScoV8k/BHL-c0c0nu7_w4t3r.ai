@@ -1,4 +1,6 @@
 """Rejestracja wolontariusza SMS-em: START -> zgoda -> 6 pytań -> pytanie otwarte -> aktywny."""
+import pytest
+
 from backend.app import registration as reg
 
 PHONE = "+48500111222"
@@ -54,3 +56,10 @@ def test_find_district():
     assert reg.find_district("Praga Południe, Grochów")["name"] == "Praga-Południe"
     assert reg.find_district("na Woli")["name"] == "Wola"
     assert reg.find_district("nic") is None
+
+
+@pytest.mark.parametrize("text,name", [("Mieszkam na Pradze-Północ", "Praga-Północ"), ("na Pradze-Południe", "Praga-Południe"),
+                                       ("Mieszkam na Białołęce", "Białołęka"), ("Białołęka", "Białołęka"),
+                                       ("na Grochowie", "Praga-Południe"), ("na Ochocie", "Ochota")])
+def test_district_forms(text, name):
+    assert reg.find_district(text)["name"] == name
