@@ -83,6 +83,41 @@ def correct_address(value: Optional[str], transcript: str) -> tuple[Optional[str
     return (out, quote) if out != value else (value, None)
 
 
+# ---- wahanie przy adresie („na grochowskiej, to znaczy na puławskiej, nie, na grochowskiej 114”)
+# Adres może wyjść dobrze, ale gdy zgłaszający sam się poprawiał, operator musi go potwierdzić.
+# Szukamy znacznika poprawki w pobliżu słów adresu (nazwa ulicy w dowolnym przypadku albo numer).
+_HESITATION = re.compile(r"\b(?:to znaczy|znaczy się|przepraszam|pomyliłe[mś]|pomyliłam|poprawiam|nie tylko)\b")
+_HESITATION_WINDOW = 6  # słów przed i po znaczniku
+
+
+def _address_stems(value: str) -> list[str]:
+    stems = []
+    for tok in normalize(value).split():
+        if tok.isdigit() or re.fullmatch(r"\d+[a-z]", tok):
+            stems.append(tok)
+        elif len(tok) >= 4:
+            stems.append(tok[:5])  # „grochowska” i „grochowskiej” mają wspólny początek
+    return stems
+
+
+def address_hesitation(value: Optional[str], transcript: str) -> Optional[str]:
+    """Zwraca fragment transkrypcji, w którym zgłaszający poprawia się przy adresie, albo None."""
+    if not value:
+        return None
+    stems = _address_stems(value)
+    if not stems:
+        return None
+    text = normalize(transcript)
+    words = text.split()
+    for m in _HESITATION.finditer(text):
+        i = len(text[: m.start()].split())  # indeks pierwszego słowa znacznika
+        lo, hi = max(0, i - _HESITATION_WINDOW), i + len(m.group(0).split()) + _HESITATION_WINDOW
+        near = words[lo:hi]
+        if any(w == s or (not s.isdigit() and w.startswith(s)) for w in near for s in stems):
+            return " ".join(near)
+    return None
+
+
 def merge_fields(prev: Optional[Fields], new: CleanerOutput, transcript: str, seq: int) -> tuple[Fields, list[str]]:
     prev = prev or empty_fields()
     flags: list[str] = []
@@ -116,6 +151,11 @@ def merge_fields(prev: Optional[Fields], new: CleanerOutput, transcript: str, se
         since = pa.since_seq if _same_address(pa.value, fixed) else seq
         address = address.model_copy(update={"value": fixed, "quote": fix_quote, "status": "do_sprawdzenia", "since_seq": since})
         flags += [f for f in ("address_corrected", "address_conflict") if f not in flags]
+
+    # Zgłaszający wahał się przy adresie: wartość zostaje, ale wymaga potwierdzenia.
+    if address.value and address_hesitation(address.value, transcript):
+        address = address.model_copy(update={"status": "do_sprawdzenia"})
+        flags.append("address_uncertain")
 
     # ---- poszkodowani
     pv, nv = prev.victims, new.victims

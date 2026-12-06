@@ -1,5 +1,5 @@
 from ai.schemas import CleanerOutput
-from ai.state import merge_fields, quote_found
+from ai.state import address_hesitation, merge_fields, quote_found
 
 from .conftest import llm_json
 
@@ -74,7 +74,23 @@ def test_address_before_correction_is_fixed_and_flagged():
     assert "address_corrected" in flags and "address_conflict" in flags
 
 
-def test_correct_address_from_model_stays_ok():
+def test_correct_address_after_self_correction_needs_confirmation():
     t = "grochowska 240 nie przepraszam 214"
     f, flags = merge_fields(None, out(address="Grochowska 214", quote="przepraszam 214"), t, seq=4)
-    assert f.address.value == "Grochowska 214" and f.address.status == "ok" and flags == []
+    assert f.address.value == "Grochowska 214" and f.address.status == "do_sprawdzenia"
+    assert flags == ["address_uncertain"]
+
+
+def test_street_name_hesitation_flags_address():
+    t = "na grochowskiej, to znaczy na puławskiej, nie, na grochowskiej, 114. róg kordeckiego"
+    f, flags = merge_fields(None, out(address="Grochowska 114", quote="na grochowskiej, 114"), t, seq=3)
+    assert f.address.value == "Grochowska 114" and f.address.status == "do_sprawdzenia"
+    assert "address_uncertain" in flags
+
+
+def test_apology_far_from_address_is_not_hesitation():
+    t = ("dzień dobry, bardzo przepraszam, że przeszkadzam. słyszałam w radiu, że mają ewakuować ludzi "
+         "z naszej okolicy. gdzie pani mieszka? nowy świat 12, czwarte piętro")
+    assert address_hesitation("Nowy Świat 12", t) is None
+    f, flags = merge_fields(None, out(address="Nowy Świat 12", quote="nowy świat 12"), t, seq=3)
+    assert f.address.status == "ok" and flags == []

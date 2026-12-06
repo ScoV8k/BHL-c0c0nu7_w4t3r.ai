@@ -207,6 +207,7 @@ Ten schemat (`CleanerOutput.model_json_schema()`) jest przekazywany Ollamie jako
 | `victims_quote_not_found` | To samo dla liczby osób | pole `do_sprawdzenia` |
 | `address_conflict` | Adres zmienił się w trakcie rozmowy | operator powinien potwierdzić |
 | `address_corrected` | Zgłaszający poprawił numer („240, nie, przepraszam, 214”), a model wziął stary; kod podmienił numer na poprawiony | operator powinien potwierdzić (status `do_sprawdzenia`) |
+| `address_uncertain` | Zgłaszający poprawiał się przy adresie („na grochowskiej, to znaczy na puławskiej, nie, na grochowskiej 114”): znacznik poprawki w odległości do 6 słów od nazwy ulicy lub numeru z adresu. Adres zostaje, jaki podał model | operator powinien potwierdzić (status `do_sprawdzenia`) |
 | `basal_error` | Klasyfikator rzucił wyjątek | `labels = {}`, potok działa dalej |
 
 ## Scalanie pól (`state.merge_fields`)
@@ -243,7 +244,9 @@ Liczba osób:
 | `nie 10 tylko 14`, `nie 10, a 14` | 10 → 14 |
 | `240 przepraszam 214 nie 214 tylko 241` (łańcuch) | 240 → 241 |
 
-Jeśli numer w adresie od modelu jest na liście poprawionych, kod podmienia go na ostateczny, ustawia status `do_sprawdzenia`, cytat poprawki i flagi `address_corrected`, `address_conflict`. Jeśli model sam wziął dobry numer, nic się nie zmienia (status `ok`). Działa to, bo liczebniki są już cyframi (krok wstępnego czyszczenia).
+Jeśli numer w adresie od modelu jest na liście poprawionych, kod podmienia go na ostateczny, ustawia status `do_sprawdzenia`, cytat poprawki i flagi `address_corrected`, `address_conflict`. Jeśli model sam wziął dobry numer, numer zostaje, ale adres i tak dostaje status `do_sprawdzenia` (patrz niżej). Działa to, bo liczebniki są już cyframi (krok wstępnego czyszczenia).
+
+**Wahanie przy adresie** (`state.address_hesitation`). Kontrola cytatu potwierdza, że słowa padły, a nie że zgłaszający był ich pewien. Gdy w odległości do 6 słów od nazwy ulicy (porównanie po 5 pierwszych literach, więc „grochowska” pasuje do „grochowskiej”) albo numeru z adresu stoi znacznik poprawki (`to znaczy`, `znaczy się`, `przepraszam`, `pomyliłem`, `poprawiam`, `nie tylko`), adres dostaje status `do_sprawdzenia` i flagę `address_uncertain`. Wartość się nie zmienia. Sam „nie” nie jest znacznikiem, bo pada w prawie każdej rozmowie („nie oddycha”). „Przepraszam, że przeszkadzam” daleko od adresu nie oznacza adresu.
 
 W kolejnym przebiegu model dostaje jako „POPRZEDNI WYNIK” stan **po scaleniu**, a nie swoją surową odpowiedź.
 
@@ -357,9 +360,23 @@ Co poprawiło wynik:
 
 **Zbiór jest mały** (10 przypadków), więc wynik pokazuje tylko, że znane trudności są obsłużone, a nie że model się nie myli. Kolejne przypadki warto dopisywać z prawdziwych nagrań (`data/scripts/rozmowy_testowe.txt`).
 
+### Test na rozmowach zespołu (nieużywanych przy strojeniu)
+
+8 rozmów R1–R8 z `data/scripts/rozmowy_testowe.txt` (1–2 minuty każda), tryb całej rozmowy, oczekiwania z adnotacji zespołu. Wariant „bez interpunkcji” to tekst małymi literami bez kropek, czyli trudniejszy niż zwykle daje Whisper.
+
+| Wariant | Adres | Liczba osób | Czas (mediana / max) |
+|---|---|---|---|
+| Z interpunkcją | 7/8 | 6/8 | 4,8 s / 5,9 s |
+| Bez interpunkcji | 7/8 | 5/8 | 5,5 s / 7,3 s |
+
+- **R3:** „Miedzeszyńska 47” zamiast „Wał Miedzeszyński 47”, ze statusem `ok`. Przekręconej nazwy ulicy nie wykryje kontrola cytatu. Potrzebne porównanie z listą ulic z OSM (razem z geokodowaniem).
+- **R5** (adres sam sobie przeczy): adres dobry i, po dodaniu `address_uncertain`, oznaczony `do_sprawdzenia`, tak jak oczekuje zespół.
+- **R4, R7:** model liczy osoby potrzebujące pomocy (niemowlę bez wody, osoba z kłopotem z chodzeniem), choć „nic nam nie grozi”. To kwestia definicji poszkodowanego, do ustalenia w zespole.
+- **Streszczenia** mieszają polecenia dyspozytora z faktami („prosi o wyłączenie bezpiecznika”, „zaczynamy resuscytację”). Próbowałem dwóch reguł w prompcie („polecenia w trybie rozkazującym to słowa dyspozytora”). Żadna tego nie usunęła, a obie zepsuły adres w R5 bez interpunkcji (model zwracał „Kordeckiego róg”, raz ze statusem `ok`). Prompt został bez zmian. Pewne rozwiązanie wymaga rozróżnienia rozmówców (diaryzacji) przed LLM.
+
 ## Ograniczenia i dalsze kroki
 
 - **Brak zapisu do backendu.** `evaluate_payload` jest gotowe; następny krok to wysłanie go razem z wynikiem silnika reguł (`POST /incidents/{id}/evaluate`).
 - **Stan rozmów jest w pamięci procesu.** Restart gubi trwające rozmowy, ale transkrypcja zostaje w bazie (`transcript_chunks`), więc można ją odtworzyć.
-- **Brak rozróżnienia rozmówców.** Whisper go nie daje. Prompt każe traktować pytania jako dyspozytora, a odpowiedzi jako zgłaszającego.
+- **Brak rozróżnienia rozmówców.** Whisper go nie daje. Prompt każe traktować pytania jako dyspozytora, a odpowiedzi jako zgłaszającego. Polecenia dyspozytora i tak trafiają do streszczeń; reguła w prompcie nie pomogła (patrz test na rozmowach zespołu).
 - **Lista halucynacji Whispera jest ręczna.** Nowe frazy dopisz do `HALLUCINATIONS` w `precleaner.py`.
