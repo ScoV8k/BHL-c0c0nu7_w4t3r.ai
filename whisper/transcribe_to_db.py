@@ -1,6 +1,7 @@
 """Transkrybuje plik audio Whisperem i zapisuje wynik w bazie (przez backend/app/repo.py).
-Użycie: python whisper/transcribe_to_db.py "data/audio/Test whisper.m4a" [--chunk-s 30]
-Tworzy rozmowę (calls) i fragmenty (transcript_chunks), jeden na segment Whispera."""
+Użycie: python whisper/transcribe_to_db.py "data/audio/Test whisper.m4a"
+Tworzy zgłoszenie (incidents, status 'nowe') i fragmenty (transcript_chunks), jeden na segment Whispera.
+Cała rozmowa jest transkrybowana po zakończeniu; potem LLM czyszczący czyta repo.get_llm_input(id)."""
 import sys, pathlib, argparse
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -18,15 +19,16 @@ def main():
     db.init()
     model = WhisperModel(a.model, device=a.device, compute_type="int8")
     segments, info = model.transcribe(str(path), language="pl", vad_filter=True)
-    call_id = repo.create_call(audio_path=str(path.relative_to(ROOT)) if ROOT in path.parents else str(path),
-                               actor="whisper")
-    n = 0
-    for seq, s in enumerate(segments, start=1):
-        repo.add_chunk(call_id, seq, s.text.strip(), actor="whisper")
-        n += 1
-    repo.end_call(call_id, actor="whisper")
-    print(f"call_id={call_id} fragmentów={n} czas_audio={info.duration:.1f}s")
-    print(repo.get_transcript(call_id))
+    audio = str(path.relative_to(ROOT)) if ROOT in path.parents else str(path)
+    texts = [s.text.strip() for s in segments if s.text.strip()]
+    if not texts:
+        sys.exit("Whisper nie rozpoznał mowy w pliku")
+    incident_id = None
+    for text in texts:
+        res = repo.ingest_transcript(text, incident_id, source="call", audio_path=audio, actor="whisper")
+        incident_id = res["incident_id"]
+    print(f"incident_id={incident_id} fragmentów={len(texts)} czas_audio={info.duration:.1f}s")
+    print(repo.get_transcript(incident_id))
 
 
 if __name__ == "__main__":

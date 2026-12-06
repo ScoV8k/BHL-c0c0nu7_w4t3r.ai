@@ -1,196 +1,133 @@
-"""API (FastAPI) - jedyna ścieżka zapisu dla dashboardu i agenta.
-Start: uvicorn backend.app.main:app --reload
-Cała logika i reguły są w repo.py; tu tylko walidacja wejścia i mapowanie błędów na HTTP."""
-from typing import Optional
-from fastapi import FastAPI, HTTPException, Request
+"""API (FastAPI) - jedyna ścieżka zapisu dla dashboardu i agenta. Kontrakty z dokumentacji architektury.
+Start: uvicorn backend.app.main:app --reload     (dokumentacja interaktywna: /docs)
+Cała logika i reguły są w repo.py; tu tylko walidacja wejścia i mapowanie błędów na HTTP:
+  NotFound -> 404, RuleViolation -> 422, ApprovalRequired -> 403, Conflict (wersja) -> 409."""
+import asyncio
+from typing import Any, Optional
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from . import db, repo
 
 app = FastAPI(title="c0c0nu7_w4t3r.ai")
 db.init()
 
 
-@app.exception_handler(repo.NotFound)
-def _nf(_: Request, e: repo.NotFound):
-    return JSONResponse({"detail": str(e)}, status_code=404)
+def _err(status):
+    def handler(_: Request, e: Exception):
+        return JSONResponse({"detail": str(e)}, status_code=status)
+    return handler
 
 
-@app.exception_handler(repo.RuleViolation)
-def _rv(_: Request, e: repo.RuleViolation):
-    return JSONResponse({"detail": str(e)}, status_code=422)
+app.add_exception_handler(repo.NotFound, _err(404))
+app.add_exception_handler(repo.ApprovalRequired, _err(403))   # przed RuleViolation (podklasa)
+app.add_exception_handler(repo.RuleViolation, _err(422))
+app.add_exception_handler(repo.Conflict, _err(409))
 
 
 # ---- modele wejścia
-class ReportIn(BaseModel):
-    source: str
-    call_id: Optional[int] = None
+class TranscriptIn(BaseModel):
+    text: str
+    incident_id: Optional[int] = None      # brak = nowe zgłoszenie
+    seq: Optional[int] = None
+    source: str = "call"
     reporter_phone: Optional[str] = None
-    raw_text: Optional[str] = None
+    audio_path: Optional[str] = None
+
+
+class EvaluateIn(BaseModel):
     summary: Optional[str] = None
-    address: Optional[str] = None
-    lat: Optional[float] = None
-    lon: Optional[float] = None
-    geo_confidence: Optional[float] = None
-    hazard: Optional[str] = None
-    victims: Optional[str] = None
-    actor: str = "agent"
+    fields: dict = {}                      # {"address": ..., "victims": "1"}
+    labels: dict = {}                      # {"zagrozenie_zycia": {"value": true, "confidence": 0.87}, ...}
+    result: Optional[dict] = None          # wynik silnika reguł: priority, scenario, gap, skills_required, reasons
+    actor: str = "ai"
 
 
-class FieldsIn(BaseModel):
-    fields: dict
-    actor: str = "dispatcher"
+class PatchIn(BaseModel):
+    field: str = Field(alias="pole")
+    value: Any = Field(alias="wartosc")
+    source: str = Field(alias="zrodlo")
+    version: int = Field(alias="wersja")
+    author: str = "operator"
+    model_config = {"populate_by_name": True}   # angielskie nazwy też działają
 
 
-class MergeIn(BaseModel):
-    incident_id: int
-    confidence: Optional[float] = None
-    actor: str = "agent"
-
-
-class ClassificationIn(BaseModel):
-    model: Optional[str] = None
-    missing_fields: list[str] = []
-    answers: dict = {}
-    actor: str = "agent"
-
-
-class IncidentIn(BaseModel):
-    priority: int = 4
-    fields: dict = {}
-    actor: str = "agent"
-
-
-class PriorityIn(BaseModel):
-    priority: int
-    reason: Optional[str] = None
-    actor: str = "agent"
-
-
-class OptionIn(BaseModel):
-    option: int
-    reason: Optional[str] = None
-    actor: str = "agent"
-
-
-class StatusIn(BaseModel):
-    status: str
-    actor: str = "dispatcher"
+class CancelIn(BaseModel):
+    reason: str
+    actor: str = "operator"
 
 
 class CloseIn(BaseModel):
-    by: str = "agent"       # agent | dispatcher | volunteer:<id> | system
+    actor: str = "operator"
+    approved_by: Optional[str] = None
+
+
+class PauseIn(BaseModel):
+    paused: bool
+    author: str = "operator"
 
 
 class DispatchIn(BaseModel):
-    unit_id: int
+    unit_ids: list[int]
+    approved_by: Optional[str] = None
     actor: str = "agent"
 
 
-class SendVolunteersIn(BaseModel):
-    volunteer_ids: Optional[list[int]] = None
-    needed: Optional[int] = None
-    actor: str = "agent"
-
-
-class VolunteerIn(BaseModel):
-    phone: str
-    name: Optional[str] = None
-    profile: Optional[str] = None
-    skills: list[str] = []
+class UnitPatchIn(BaseModel):
+    status: Optional[str] = None
+    incident_id: Optional[int] = None
+    free_at: Optional[str] = None
     lat: Optional[float] = None
     lon: Optional[float] = None
-    has_car: bool = False
-    consent: bool = False
+    approved_by: Optional[str] = None
+    actor: str = "operator"
 
 
-class SmsIn(BaseModel):
-    phone: str
-    body: str
+class NotifyIn(BaseModel):
+    volunteer_ids: Optional[list[int]] = None     # brak = dobór automatyczny (find_volunteers)
+    actor: str = "agent"
 
 
-class DecideIn(BaseModel):
-    approve: bool
-    decided_by: str   # człowiek: login dyżurnego
+class SmsInbound(BaseModel):
+    od: str
+    tekst: str
+    kanal: str                                    # wolontariusz | obywatel
 
 
-# ---- rozmowy
-@app.post("/calls")
-def create_call(caller_phone: Optional[str] = None, audio_path: Optional[str] = None):
-    return {"id": repo.create_call(caller_phone, audio_path)}
+class VolunteerPatchIn(BaseModel):
+    fields: dict
+    actor: str = "agent"
 
 
-@app.post("/calls/{call_id}/chunks")
-def add_chunk(call_id: int, seq: int, text: str):
-    return {"ok": True, "id": repo.add_chunk(call_id, seq, text)}
+class ToolCallIn(BaseModel):
+    actor: str = "agent"
+    action: str
+    args: Optional[dict] = None
+    result: Optional[Any] = None
+    reason: Optional[str] = None
 
 
-@app.get("/calls/{call_id}/transcript")
-def transcript(call_id: int):
-    return {"call_id": call_id, "text": repo.get_transcript(call_id)}
+# ---- potok AI -> zgłoszenia
+@app.post("/ingest/transcript")
+def ingest(b: TranscriptIn):
+    return repo.ingest_transcript(b.text, b.incident_id, b.seq, b.source, b.reporter_phone, b.audio_path)
 
 
-@app.post("/calls/{call_id}/end")
-def end_call(call_id: int):
-    repo.end_call(call_id)
-    return {"ok": True}
+@app.get("/incidents/{incident_id}/llm_input")
+def llm_input(incident_id: int):
+    """Wejście LLM czyszczącego: cały tekst rozmowy."""
+    return repo.get_llm_input(incident_id)
+
+
+@app.post("/incidents/{incident_id}/evaluate")
+def evaluate(incident_id: int, b: EvaluateIn):
+    return repo.evaluate_incident(incident_id, b.summary, b.fields, b.labels, b.result, b.actor)
 
 
 # ---- zgłoszenia
-@app.post("/reports")
-def create_report(r: ReportIn):
-    d = r.model_dump(exclude_none=True)
-    return {"id": repo.create_report(d.pop("source"), d.pop("call_id", None), d.pop("reporter_phone", None),
-                                     actor=d.pop("actor"), **d)}
-
-
-@app.get("/reports")
-def list_reports(incident_id: Optional[int] = None, unassigned: bool = False):
-    return repo.list_reports(incident_id, unassigned)
-
-
-@app.get("/reports/{report_id}")
-def get_report(report_id: int):
-    return {**repo.get_report(report_id), "classification": repo.get_classification(report_id)}
-
-
-@app.patch("/reports/{report_id}")
-def update_report(report_id: int, b: FieldsIn):
-    repo.update_report(report_id, b.actor, **b.fields)
-    return {"ok": True}
-
-
-@app.post("/reports/{report_id}/merge")
-def merge(report_id: int, b: MergeIn):
-    repo.merge_report(report_id, b.incident_id, b.confidence, by=b.actor, actor=b.actor)
-    return {"ok": True}
-
-
-@app.post("/reports/{report_id}/unmerge")
-def unmerge(report_id: int, actor: str = "dispatcher"):
-    repo.unmerge_report(report_id, actor)
-    return {"ok": True}
-
-
-@app.post("/reports/{report_id}/classification")
-def save_classification(report_id: int, b: ClassificationIn):
-    return {"id": repo.save_classification(report_id, b.model, b.missing_fields, b.actor, **b.answers)}
-
-
-@app.get("/duplicates")
-def duplicates(lat: float, lon: float, hazard: str, within_m: int = 300, within_min: int = 60):
-    return repo.find_duplicate_candidates(lat, lon, hazard, within_m, within_min)
-
-
-# ---- incydenty
-@app.post("/incidents")
-def create_incident(b: IncidentIn):
-    return {"id": repo.create_incident(b.priority, b.actor, **b.fields)}
-
-
 @app.get("/incidents")
-def incidents(status: Optional[str] = None, max_priority: Optional[int] = None, include_merged: bool = False):
-    return repo.list_incidents(status, max_priority, include_merged)
+def incidents(status: Optional[str] = None, max_priority: Optional[int] = None):
+    return repo.list_incidents(status, max_priority)
 
 
 @app.get("/incidents/{incident_id}")
@@ -199,116 +136,143 @@ def incident(incident_id: int):
 
 
 @app.patch("/incidents/{incident_id}")
-def update_incident(incident_id: int, b: FieldsIn):
-    repo.update_incident(incident_id, b.actor, **b.fields)
+def patch_incident(incident_id: int, b: PatchIn):
+    return repo.update_field(incident_id, b.field, b.value, b.source, b.version, b.author)
+
+
+@app.post("/incidents/{incident_id}/cancel")
+def cancel(incident_id: int, b: CancelIn):
+    repo.cancel_incident(incident_id, b.reason, b.actor)
     return {"ok": True}
-
-
-@app.post("/incidents/{incident_id}/status")
-def set_status(incident_id: int, b: StatusIn):
-    repo.set_status(incident_id, b.status, b.actor)
-    return {"ok": True}
-
-
-@app.post("/incidents/{incident_id}/priority")
-def set_priority(incident_id: int, b: PriorityIn):
-    return repo.set_priority(incident_id, b.priority, b.reason, b.actor)
-
-
-@app.post("/incidents/{incident_id}/option")
-def set_option(incident_id: int, b: OptionIn):
-    return repo.set_option(incident_id, b.option, b.reason, b.actor)
 
 
 @app.post("/incidents/{incident_id}/close")
 def close(incident_id: int, b: CloseIn):
-    return repo.request_close(incident_id, b.by)
+    repo.close_incident(incident_id, b.actor, b.approved_by)
+    return {"ok": True}
+
+
+@app.post("/incidents/{incident_id}/volunteers/pause")
+def pause(incident_id: int, b: PauseIn):
+    repo.set_volunteers_paused(incident_id, b.paused, b.author)
+    return {"ok": True}
 
 
 @app.post("/incidents/{incident_id}/dispatch")
 def dispatch(incident_id: int, b: DispatchIn):
-    return repo.request_dispatch(incident_id, b.unit_id, b.actor)
-
-
-@app.post("/incidents/{incident_id}/volunteers")
-def send_volunteers(incident_id: int, b: SendVolunteersIn):
-    return repo.request_send_volunteers(incident_id, b.volunteer_ids, b.needed, b.actor)
-
-
-@app.get("/incidents/{incident_id}/assignments")
-def incident_assignments(incident_id: int, state: Optional[str] = None):
-    return repo.list_assignments(incident_id=incident_id, state=state)
-
-
-# ---- jednostki
-@app.get("/units")
-def units(type: Optional[str] = None, status: Optional[str] = None):
-    return repo.list_units(type, status)
-
-
-@app.get("/units/counts")
-def unit_counts():
-    return repo.unit_counts()
-
-
-@app.post("/units/{unit_id}/release")
-def release(unit_id: int, actor: str = "dispatcher"):
-    repo.release_unit(unit_id, actor)
+    repo.dispatch_units(incident_id, b.unit_ids, b.approved_by, b.actor)
     return {"ok": True}
 
 
-# ---- wolontariusze (dostęp dla dyspozytora; wolontariusz używa tylko /sms/volunteer)
-@app.post("/volunteers")
-def register(b: VolunteerIn):
-    return {"id": repo.register_volunteer(**b.model_dump())}
+# ---- zasoby
+@app.get("/resources")
+def resources():
+    return repo.get_resources()
 
 
-@app.get("/volunteers/nearby")
-def nearby(lat: float, lon: float, limit: int = 10, skill: Optional[str] = None):
-    return repo.nearby_volunteers(lat, lon, limit, skill)
+@app.patch("/units/{unit_id}")
+def patch_unit(unit_id: int, b: UnitPatchIn):
+    repo.edit_dispatch(unit_id, b.actor, b.status, b.incident_id, b.free_at, b.lat, b.lon, b.approved_by)
+    return {"ok": True}
+
+
+# ---- wolontariusze
+@app.get("/volunteers")
+def volunteers(status: Optional[str] = None):
+    return repo.list_volunteers(status)
+
+
+@app.get("/volunteers/find")
+def find_volunteers(lat: float, lon: float, skills: str = "", limit: int = 10):
+    """Filtr twardy + ranking (bez modelu). skills = lista po przecinku."""
+    return repo.find_volunteers(lat, lon, [s for s in skills.split(",") if s], limit)
 
 
 @app.get("/volunteers/{volunteer_id}")
 def volunteer(volunteer_id: int):
     v = repo.get_volunteer(volunteer_id)
     if not v:
-        raise HTTPException(404, f"wolontariusz {volunteer_id} nie istnieje")
+        raise repo.NotFound(f"wolontariusz {volunteer_id} nie istnieje")
     return v
 
 
 @app.patch("/volunteers/{volunteer_id}")
-def update_volunteer(volunteer_id: int, b: FieldsIn):
+def patch_volunteer(volunteer_id: int, b: VolunteerPatchIn):
     repo.update_volunteer_profile(volunteer_id, b.actor, **b.fields)
     return {"ok": True}
 
 
-# ---- SMS (symulator)
-@app.post("/sms/volunteer")
-def sms_volunteer(b: SmsIn):
-    return repo.handle_volunteer_sms(b.phone, b.body)
+@app.post("/volunteers/{volunteer_id}/consent")
+def consent(volunteer_id: int, actor: str = "agent"):
+    repo.record_consent(volunteer_id, actor)
+    return {"ok": True}
 
 
-@app.get("/sms")
-def sms(phone: Optional[str] = None, incident_id: Optional[int] = None, limit: int = 100):
-    return repo.list_sms(phone, incident_id, limit)
+@app.post("/volunteers/{volunteer_id}/activate")
+def activate(volunteer_id: int, actor: str = "agent"):
+    repo.activate_volunteer(volunteer_id, actor)
+    return {"ok": True}
+
+
+@app.post("/incidents/{incident_id}/volunteers/notify")
+def notify(incident_id: int, b: NotifyIn):
+    if b.volunteer_ids is not None:
+        return {"notified": repo.notify_volunteers(incident_id, b.volunteer_ids, b.actor)}
+    return {"notified": repo.fill_incident(incident_id, b.actor, auto=False)}
+
+
+@app.get("/incidents/{incident_id}/assignments")
+def assignments(incident_id: int, status: Optional[str] = None):
+    return repo.list_assignments(incident_id=incident_id, status=status)
+
+
+@app.post("/assignments/{assignment_id}/start")
+def start(assignment_id: int, actor: str = "system"):
+    repo.start_assignment(assignment_id, actor)
+    return {"ok": True}
 
 
 @app.post("/assignments/expire")
 def expire():
-    return {"incidents_needing_next_wave": repo.expire_unanswered()}
+    """Wołane cyklicznie (np. co 30 s): brak odpowiedzi po 3 min => kolejny kandydat."""
+    return {"incidents": repo.expire_unanswered()}
 
 
-# ---- zgody i audyt
-@app.get("/approvals")
-def approvals(status: Optional[str] = "pending"):
-    return repo.list_approvals(status)
+# ---- SMS (symulator)
+@app.post("/sms/inbound")
+def sms_inbound(b: SmsInbound):
+    return repo.handle_sms(b.od, b.tekst, b.kanal)
 
 
-@app.post("/approvals/{approval_id}/decide")
-def decide(approval_id: int, b: DecideIn):
-    return repo.decide_approval(approval_id, b.approve, b.decided_by)
+@app.get("/sms")
+def sms(phone: Optional[str] = None, incident_id: Optional[int] = None, channel: Optional[str] = None, limit: int = 100):
+    return repo.list_sms(phone, incident_id, channel, limit)
 
 
+# ---- audyt i zdarzenia na żywo
 @app.get("/audit")
-def audit(limit: int = 100, tool: Optional[str] = None):
-    return repo.list_audit(limit, tool)
+def audit(limit: int = 100, action: Optional[str] = None, since_id: int = 0):
+    return repo.list_audit(limit, action, since_id)
+
+
+@app.post("/audit")
+def audit_tool_call(b: ToolCallIn):
+    """Agent zgłasza wywołania narzędzi tylko do odczytu (zapisy loguje sama warstwa repo)."""
+    repo.log_tool_call(b.actor, b.action, b.args, b.result, b.reason)
+    return {"ok": True}
+
+
+@app.websocket("/ws")
+async def ws(sock: WebSocket):
+    """Zdarzenia na żywo = nowe wpisy dziennika audytowego (każda zmiana w systemie zostawia wpis)."""
+    await sock.accept()
+    last = await asyncio.to_thread(lambda: max([r["id"] for r in repo.list_audit(1)] or [0]))
+    try:
+        while True:
+            rows = await asyncio.to_thread(repo.list_audit, 200, None, last)
+            for r in reversed(rows):
+                await sock.send_json(r)
+                last = r["id"]
+            await asyncio.sleep(0.5)
+    except (WebSocketDisconnect, RuntimeError):
+        pass
