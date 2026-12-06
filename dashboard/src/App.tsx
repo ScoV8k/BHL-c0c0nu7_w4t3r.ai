@@ -26,6 +26,7 @@ import { applyOverrides, mergePatch, type IncidentPatch } from "@/lib/overrides"
 import { useFleet } from "@/sim/use-fleet"
 import { useBackend } from "@/api/use-backend"
 import { actions, toResult } from "@/api/actions"
+import { ApiError } from "@/api/client"
 import { evaluate } from "@/sim/rules"
 import { useApiCalls } from "@/api/use-api-calls"
 import { NewCallPanel } from "@/components/new-call-panel"
@@ -147,7 +148,11 @@ export default function App() {
         else return updateIncident(id, patch) // np. potwierdzenie PROBLEM: tylko w interfejsie
         await refresh()
       } catch (e) {
-        setNotice(`Nie zapisano (#${id}): ${e instanceof Error ? e.message : String(e)}`)
+        setNotice(
+          e instanceof ApiError && e.status === 409
+            ? `#${id}: ktoś zmienił to zgłoszenie w międzyczasie. Pokazuję aktualną wersję, zmień jeszcze raz.`
+            : `Nie zapisano (#${id}): ${e instanceof Error ? e.message : String(e)}`,
+        )
         await refresh()
       }
     },

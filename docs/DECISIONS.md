@@ -112,3 +112,9 @@
   Po poprawce etykiety przez operatora dashboard też wysyła wynik reguł, bo backend sam reguł nie przelicza.
   Do zastąpienia przez prawdziwy potok (Whisper, LLM, basal-omni, `backend/app/rules.py`).
 - `uvicorn` potrzebuje biblioteki `websockets` (albo `uvicorn[standard]`), inaczej `/ws` zwraca 404.
+- Zgłoszenie bez etykiet (potok AI go jeszcze nie ocenił) dashboard pokazuje jako „czeka na ocenę AI”, a nie jako P4 /
+  scenariusz 4 z domyślnymi wartościami. Operator może ręcznie ustawić priorytet, rodzaj i scenariusz.
+- Dodatkowe osie z `backend/config/labels.yaml` (trapped, extra_hazard, …) są w panelu tylko do odczytu, w zwijanej liście
+  „Dodatkowe etykiety”. Alarmujące wartości widać od razu w jej nagłówku. Operator poprawia tylko 6 osi z Worda.
+- Na prezentacji mówimy wprost: przyciski „Symuluj rozmowę” i „Nowa rozmowa” zastępują Whispera, basal-omni i silnik
+  reguł (opis jest też w interfejsie). Docelowo zdarzenia pochodzą z potoku zespołu.

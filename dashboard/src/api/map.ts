@@ -60,11 +60,18 @@ export function assignment(a: Row): Assignment {
   }
 }
 
+const CORE = new Set(Object.keys(DEFAULT_LABELS))
+
 export function incident(r: Row): Incident {
   const f = r.fields ?? {}
   const ev = r.evaluation ?? {}
   const l = labels(r.labels)
+  const raw: Row = r.labels ?? {}
   return {
+    awaitingAi: Object.keys(raw).length === 0,
+    extraLabels: Object.entries(raw)
+      .filter(([k]) => !CORE.has(k))
+      .map(([key, x]) => ({ key, value: x.value, confidence: x.confidence ?? 0, operator: x.source === "operator" })),
     id: r.id,
     time: hhmm(r.created_at),
     lat: r.lat ?? 52.2297,

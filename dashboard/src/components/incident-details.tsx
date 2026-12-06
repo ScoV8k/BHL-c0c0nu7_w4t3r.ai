@@ -40,6 +40,9 @@ import {
   type Priority,
   type Scenario,
   type Unit,
+  type ExtraLabel,
+  EXTRA_AXIS,
+  EXTRA_VALUE,
   UNIT_STATUS_LABEL,
   UNIT_TYPE_LABEL,
 } from "@/data/incidents"
@@ -49,6 +52,7 @@ import { skillsText } from "@/data/volunteers"
 import { RESPONSE_TIMEOUT_MS } from "@/sms/handle-sms"
 import type { UnitPick } from "@/sim/use-fleet"
 import { LiveDot } from "@/components/live-dot"
+import { AwaitingAi } from "@/components/awaiting-ai"
 import { byOperator } from "@/lib/fields"
 import { useFlash } from "@/lib/use-flash"
 import { cn } from "@/lib/utils"
@@ -124,7 +128,9 @@ function LiveTranscript({
         ))}
         {n === 0 && (
           <li className="text-muted-foreground">
-            {onSay ? "Wpisz, co mówi dzwoniący. Każda linijka to fragment z Whispera." : "Łączenie…"}
+            {onSay
+              ? "Wpisz, co mówi dzwoniący. Każda linijka to fragment z Whispera; etykiety liczy symulator ze słów kluczowych."
+              : "Łączenie…"}
           </li>
         )}
       </ol>
@@ -287,6 +293,38 @@ function AuditLog({ entries }: { entries: AuditEntry[] }) {
   )
 }
 
+// Dodatkowe osie (backend/config/labels.yaml): tylko do odczytu. Alarm = wartość gorsza niż "brak" / "nie".
+function ExtraLabels({ labels }: { labels: ExtraLabel[] }) {
+  const alarm = (l: ExtraLabel) => (typeof l.value === "boolean" ? l.value : l.value !== "none")
+  const alarms = labels.filter(alarm)
+  const text = (l: ExtraLabel) =>
+    typeof l.value === "boolean" ? (l.value ? "tak" : "nie") : (EXTRA_VALUE[l.value] ?? l.value)
+  return (
+    <details className="mt-1 rounded-md border text-sm" open={alarms.length > 0}>
+      <summary className="cursor-pointer px-3 py-1.5 text-xs text-muted-foreground">
+        Dodatkowe etykiety ({labels.length})
+        {alarms.length > 0 && (
+          <span className="ml-2 font-medium text-amber-800 dark:text-amber-300">
+            {alarms.map((l) => `${EXTRA_AXIS[l.key] ?? l.key}: ${text(l)}`).join(" · ")}
+          </span>
+        )}
+      </summary>
+      <ul className="flex flex-col gap-1 border-t px-3 py-2">
+        {labels.map((l) => (
+          <li key={l.key} className="flex items-baseline justify-between gap-2">
+            <span className="text-muted-foreground">
+              {EXTRA_AXIS[l.key] ?? l.key}
+            </span>
+            <span className={cn("shrink-0", alarm(l) && "font-semibold text-amber-800 dark:text-amber-300")}>
+              {text(l)} <span className="text-[10px] font-normal text-muted-foreground">{Math.round(l.confidence * 100)}%</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  )
+}
+
 function GapBox({ incident }: { incident: Incident }) {
   const g = incident.gap
   const flash = useFlash(g ? `${g.etaMin}|${g.windowMin}` : "")
@@ -336,6 +374,8 @@ export function IncidentDetails({
   const scenario = incident.scenario.value
   const finished = incident.status === "zakonczone" || incident.status === "anulowane"
   const summaryFlash = useFlash(incident.summary)
+  // Bez oceny AI pole ze źródłem "ai" ma tylko wartość domyślną: nie pokazujemy jej jako wybranej.
+  const pending = (f: Field<unknown>) => !!incident.awaitingAi && f.source !== "operator"
 
   return (
     <div className="flex flex-col gap-4">
@@ -375,6 +415,17 @@ export function IncidentDetails({
         )}
       </section>
 
+      {incident.awaitingAi ? (
+        // Bez wyniku potoku AI nie pokazujemy domyślnych etykiet z pewnością 0%: wyglądałyby jak ocena.
+        <section className="flex flex-col gap-1 rounded-lg border border-dashed p-3 text-sm">
+          <AwaitingAi className="self-start" />
+          <p className="text-muted-foreground">
+            Etykiety basal-omni, priorytet i scenariusz pojawią się po analizie zgłoszenia. Do tego czasu operator może
+            ustawić pola ręcznie poniżej.
+          </p>
+        </section>
+      ) : (
+        <>
       <section className="flex flex-col gap-2">
         <SectionLabel>Uzasadnienie (reguły)</SectionLabel>
         <div className="flex flex-wrap gap-1.5">
@@ -415,7 +466,11 @@ export function IncidentDetails({
             {skillsText(incident.skillsRequired)}
           </p>
         )}
+        {incident.extraLabels && incident.extraLabels.length > 0 && <ExtraLabels labels={incident.extraLabels} />}
       </section>
+
+        </>
+      )}
 
       <section className="flex flex-col gap-3 rounded-lg bg-muted/60 p-3">
         <SectionLabel>Pola zgłoszenia</SectionLabel>
@@ -428,7 +483,7 @@ export function IncidentDetails({
           <ToggleGroup
             type="single"
             variant="outline"
-            value={incident.priority.value}
+            value={pending(incident.priority) ? "" : incident.priority.value}
             disabled={finished}
             onValueChange={(v) => v && onChange({ priority: byOperator(v as Priority) })}
             className="w-full bg-background"
@@ -452,12 +507,12 @@ export function IncidentDetails({
             <SourceBadge field={incident.kind} />
           </div>
           <Select
-            value={incident.kind.value}
+            value={pending(incident.kind) ? "" : incident.kind.value}
             disabled={finished}
             onValueChange={(v) => onChange({ kind: byOperator(v as EventKind) })}
           >
             <SelectTrigger className="w-full bg-background" aria-label="Rodzaj zdarzenia">
-              <SelectValue />
+              <SelectValue placeholder="czeka na ocenę AI" />
             </SelectTrigger>
             <SelectContent>
               {(Object.keys(KIND_LABEL) as EventKind[]).map((k) => (
@@ -475,12 +530,12 @@ export function IncidentDetails({
             <SourceBadge field={incident.scenario} />
           </div>
           <Select
-            value={String(scenario)}
+            value={pending(incident.scenario) ? "" : String(scenario)}
             disabled={finished}
             onValueChange={(v) => onChange({ scenario: byOperator(Number(v) as Scenario) })}
           >
             <SelectTrigger className="w-full bg-background" aria-label="Scenariusz">
-              <SelectValue />
+              <SelectValue placeholder="czeka na ocenę AI" />
             </SelectTrigger>
             <SelectContent>
               {([1, 2, 3, 4] as Scenario[]).map((s) => (
@@ -534,7 +589,7 @@ export function IncidentDetails({
         </section>
       )}
 
-      {(usesServices(scenario) || units.length > 0) && (
+      {((usesServices(scenario) && !incident.awaitingAi) || units.length > 0) && (
         <section className="flex flex-col gap-2">
           <SectionLabel>Jednostki</SectionLabel>
           {units.length > 0 ? (
@@ -574,7 +629,7 @@ export function IncidentDetails({
         <section className="flex flex-col gap-2">
           <SectionLabel>Działania</SectionLabel>
           <div className="flex flex-wrap gap-2">
-            {usesServices(scenario) && !incident.unitsApproved && (
+            {usesServices(scenario) && !incident.unitsApproved && !pending(incident.scenario) && (
               <Button
                 className="flex-1"
                 disabled={!suggestion.some((p) => p.unit)}

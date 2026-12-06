@@ -88,7 +88,11 @@ export type Incident = {
   problem?: string // SMS PROBLEM od wolontariusza: zgłoszenie wraca do kolejki operatora
   noCandidates?: boolean // nikt wolny w zasięgu: decyzja operatora
   version?: number // wersja z bazy: PATCH z nieaktualną wersją backend odrzuca (409)
+  awaitingAi?: boolean // zgłoszenie bez wyniku potoku AI (brak etykiet): priorytet i scenariusz to jeszcze nie ocena
+  extraLabels?: ExtraLabel[] // osie spoza 6 podstawowych (backend/config/labels.yaml), tylko do odczytu
 }
+
+export type ExtraLabel = { key: string; value: string | boolean; confidence: number; operator?: boolean }
 
 export type UnitType = "karetka" | "straz" | "policja"
 export type UnitStatus = "wolna" | "wyslana" | "na_miejscu" | "powrot" | "niedostepna"
@@ -197,6 +201,36 @@ export const UNIT_STATUS_LABEL: Record<UnitStatus, string> = {
   na_miejscu: "Na miejscu",
   powrot: "Powrót",
   niedostepna: "Niedostępna",
+}
+
+// Dodatkowe osie z backend/config/labels.yaml (rozszerzenie do scenariuszy powodziowych).
+export const EXTRA_AXIS: Record<string, string> = {
+  critical_condition: "Stan krytyczny",
+  trapped: "Uwięzieni / odcięci",
+  escalating: "Zagrożenie narasta",
+  vulnerable_people: "Osoba wrażliwa",
+  extra_hazard: "Dodatkowe zagrożenie",
+  access_blocked: "Utrudniony dojazd",
+  address_uncertain: "Adres niepewny",
+  equipment_needed: "Potrzebny sprzęt",
+}
+export const EXTRA_VALUE: Record<string, string> = {
+  none: "brak",
+  cardiac_arrest: "zatrzymanie krążenia",
+  heart_attack_or_collapse: "zawał lub zasłabnięcie",
+  injury_without_bleeding: "uraz bez krwotoku",
+  drowning: "tonięcie",
+  child: "dziecko",
+  senior: "senior",
+  disability_or_illness: "niepełnosprawność lub choroba",
+  electricity: "prąd",
+  gas: "gaz",
+  chemicals: "chemikalia",
+  structural: "uszkodzony budynek",
+  pump: "pompa",
+  boat: "łódź",
+  car: "samochód",
+  stretcher: "nosze",
 }
 
 // Pewność poniżej progu: pole dostaje znacznik "do sprawdzenia".

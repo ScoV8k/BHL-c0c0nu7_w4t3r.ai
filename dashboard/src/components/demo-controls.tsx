@@ -27,7 +27,7 @@ export function DemoControls({
 }) {
   return (
     <div className="flex items-center gap-2">
-      <Button size="sm" onClick={onManualCall} title="Rozmowa 112 wpisywana ręcznie: każda linijka to fragment z Whispera">
+      <Button size="sm" onClick={onManualCall} title="Rozmowa 112 wpisywana ręcznie: każda linijka to fragment z Whispera. Etykiety ze słów kluczowych, reguły liczy symulator (zastępstwo potoku AI).">
         <PhoneCallIcon /> Nowa rozmowa
       </Button>
       <DropdownMenu>
@@ -37,7 +37,12 @@ export function DemoControls({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-80">
-          <DropdownMenuLabel>Rozmowa demo (dane symulowane)</DropdownMenuLabel>
+          <DropdownMenuLabel className="flex flex-col gap-0.5">
+            Rozmowa demo (dane symulowane)
+            <span className="text-xs font-normal text-muted-foreground">
+              Transkrypcja i etykiety ze skryptu, reguły liczy symulator. To zastępstwo Whispera, basal-omni i silnika reguł.
+            </span>
+          </DropdownMenuLabel>
           <DropdownMenuSeparator />
           {scenes.map((s) => (
             <DropdownMenuItem key={s.id} onSelect={() => onCall(s.id)} className="flex-col items-start gap-0.5">

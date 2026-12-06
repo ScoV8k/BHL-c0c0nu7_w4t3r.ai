@@ -15,7 +15,9 @@ export function NewCallPanel({ onFirst, onClose }: { onFirst: (text: string) => 
           <h2 className="flex items-center gap-2 text-lg font-semibold">
             <PhoneIncomingIcon className="size-4" aria-hidden="true" /> Nowa rozmowa 112
           </h2>
-          <p className="text-sm text-muted-foreground">Pierwszy fragment założy zgłoszenie w bazie.</p>
+          <p className="text-sm text-muted-foreground">
+            Pierwszy fragment założy zgłoszenie w bazie. Etykiety: słowa kluczowe (symulacja zamiast basal-omni).
+          </p>
         </div>
         <Button variant="ghost" size="icon-sm" className="ml-auto" onClick={onClose} aria-label="Zamknij" title="Zamknij">
           <XIcon />
