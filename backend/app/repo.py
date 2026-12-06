@@ -176,6 +176,7 @@ def add_chunk(incident_id, text, seq=None, actor="whisper", c=None):
     if not (text or "").strip():
         raise RuleViolation("pusty fragment")
     with _use(c) as c:
+        _begin(c)
         inc = _raw_incident(c, incident_id)
         if inc["status"] in TERMINAL_INCIDENT:
             raise RuleViolation("zgłoszenie jest zamknięte lub anulowane")
@@ -408,6 +409,7 @@ def cancel_incident(incident_id, reason, actor, c=None):
     if not (reason or "").strip():
         raise RuleViolation("anulowanie wymaga powodu")
     with _use(c) as c:
+        _begin(c)
         inc = _raw_incident(c, incident_id)
         if inc["status"] in TERMINAL_INCIDENT:
             raise RuleViolation(f"zgłoszenie już {inc['status']}")
@@ -425,6 +427,7 @@ def close_incident(incident_id, actor, approved_by=None, by_volunteer_sms=False,
     przypisano jednostki służb, SMS nie zamyka go i nie rzuca błędu: zostaje sugestia dla operatora.
     Zwraca True, gdy zgłoszenie zostało zamknięte."""
     with _use(c) as c:
+        _begin(c)
         inc = _raw_incident(c, incident_id)
         if inc["status"] in TERMINAL_INCIDENT:
             raise RuleViolation(f"zgłoszenie już {inc['status']}")
@@ -489,6 +492,7 @@ def dispatch_units(incident_id, unit_ids, approved_by, actor, c=None):
     if not approved_by:
         raise ApprovalRequired("wysłanie jednostek wymaga zgody operatora")
     with _use(c) as c:
+        _begin(c)
         inc = _raw_incident(c, incident_id)
         if inc["status"] in TERMINAL_INCIDENT:
             raise RuleViolation("zgłoszenie jest zamknięte lub anulowane")
@@ -512,6 +516,7 @@ def edit_dispatch(unit_id, actor, status=None, incident_id=None, free_at=None, l
     if status and status not in statuses:
         raise RuleViolation(f"status: {statuses}")
     with _use(c) as c:
+        _begin(c)
         u = _need(_row(c, "SELECT * FROM units WHERE id=?", (unit_id,)), "jednostka", unit_id)
         new_status = status or u["status"]
         reassign = (incident_id is not None and incident_id != u["incident_id"]) or \
@@ -538,6 +543,7 @@ _PROFILE_FIELDS = {"name", "profile", "labels", "lat", "lon", "max_distance_km",
 def register_volunteer(phone, actor="system", c=None, **profile):
     """SMS START: szkic profilu ('oczekuje'). Ponowny START po STOP wraca do 'oczekuje'."""
     with _use(c) as c:
+        _begin(c)
         v = _row(c, "SELECT * FROM volunteers WHERE phone=?", (phone,))
         if v:
             if v["status"] == "nieaktywny":
@@ -686,6 +692,7 @@ def _task_sms(inc):
 def notify_volunteers(incident_id, volunteer_ids, actor, c=None):
     """POST /incidents/{id}/volunteers/notify. Automatyczne w scenariuszach 1-3; operator może wstrzymać."""
     with _use(c) as c:
+        _begin(c)
         inc = _raw_incident(c, incident_id)
         why = _volunteer_gate(inc)
         if why:
@@ -712,6 +719,7 @@ def fill_incident(incident_id, actor="system", auto=True, c=None):
     """Dobiera i powiadamia tylu kandydatów, ilu brakuje do volunteers_needed (+ EXTRA_CANDIDATES).
     auto=True: gdy nie wolno (wstrzymane, scenariusz 4, brak danych) po cichu zwraca []."""
     with _use(c) as c:
+        _begin(c)
         inc = _raw_incident(c, incident_id)
         why = _volunteer_gate(inc)
         if not why and (inc["lat"] is None or inc["volunteers_needed"] <= 0):
@@ -742,6 +750,7 @@ def list_assignments(incident_id=None, volunteer_id=None, status=None, c=None):
 def start_assignment(assignment_id, actor="system", c=None):
     """zgoda -> w_toku (np. gdy wolontariusz dotarł; wywołuje symulacja lub operator)."""
     with _use(c) as c:
+        _begin(c)
         a = _need(_row(c, "SELECT * FROM assignments WHERE id=?", (assignment_id,)), "przydział", assignment_id)
         if a["status"] != "zgoda":
             raise RuleViolation(f"przydział w stanie {a['status']}, oczekiwano zgoda")
@@ -756,6 +765,7 @@ def expire_unanswered(now=None, actor="system", c=None):
     now_dt = datetime.strptime(now, "%Y-%m-%d %H:%M:%S") if now else datetime.now(timezone.utc).replace(tzinfo=None)
     cutoff = _ts(now_dt - timedelta(minutes=ANSWER_TTL_MIN))
     with _use(c) as c:
+        _begin(c)
         rows = _rows(c, "SELECT id,incident_id FROM assignments WHERE status='powiadomiony' AND notified_at<=?", (cutoff,))
         for r in rows:
             c.execute("UPDATE assignments SET status='brak_odpowiedzi', answered_at=? WHERE id=?", (_ts(now_dt), r["id"]))
@@ -791,6 +801,7 @@ def handle_sms(phone, text, channel, c=None):
         raise RuleViolation("kanał: wolontariusz | obywatel")
     text = (text or "").strip()
     with _use(c) as c:
+        _begin(c)
         if channel == "obywatel":
             if not text:
                 raise RuleViolation("pusty SMS")
