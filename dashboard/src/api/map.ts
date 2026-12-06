@@ -183,12 +183,21 @@ export function audit(a: Row): AuditEntry {
   const args = { ...(a.args ?? {}) }
   delete args.incident
   delete args.incident_id
+  // Agent (lokalny LLM) pisze po angielsku: w panelu operatora tylko krótki polski wpis, pełna treść zostaje w bazie.
+  const agentText = AGENT_TEXT[a.action]?.(a, args)
+  if (agentText) return { at: hhmmss(a.created_at), actor, who, tool: a.action, text: agentText, briefing: briefing(a) }
   const parts = [
     Object.entries(args).length ? JSON.stringify(args) : "",
     a.result ? `→ ${JSON.stringify(a.result)}` : "",
     a.reason ? `(${a.reason})` : "",
   ].filter(Boolean)
   return { at: hhmmss(a.created_at), actor, who, tool: a.action, text: parts.join(" ") || "—", briefing: briefing(a) }
+}
+
+const AGENT_TEXT: Record<string, (a: Row, args: Row) => string> = {
+  agent_briefing_start: () => "Agent analizuje zgłoszenie",
+  agent_tool: (_a, args) => `Agent użył narzędzia ${args.tool ?? ""}`.trim(),
+  agent_briefing: (a) => (a.result?.error ? "Agent nie zadziałał (szczegóły w logu backendu)" : "Agent zakończył analizę"),
 }
 
 const UNIT_PL: Record<string, string> = { karetka: "karetka", straz: "straż", policja: "policja" }

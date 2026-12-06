@@ -3,6 +3,7 @@ import {
   AlertTriangleIcon,
   BanIcon,
   CheckIcon,
+  ChevronDownIcon,
   CircleCheckIcon,
   PauseIcon,
   PlayIcon,
@@ -46,6 +47,7 @@ import {
   UNIT_STATUS_LABEL,
   UNIT_TYPE_LABEL,
 } from "@/data/incidents"
+import { polishReply } from "@/lib/agent-reply"
 import { AUDIT_ACTOR_LABEL, labelText, type AuditEntry } from "@/lib/audit"
 import type { IncidentPatch } from "@/lib/overrides"
 import { skillsText } from "@/data/volunteers"
@@ -86,32 +88,36 @@ function engineOf(i: Incident): { labels: string; warn?: boolean } {
 }
 
 // Odprawa agenta (lokalny LLM z narzędziami) po ocenie zgłoszenia. Wpisy dziennika są od najstarszego: bierzemy ostatni.
+// Domyślnie zwinięta, operator rozwija. Treść: tylko polska końcówka odpowiedzi (bez rozumowania modelu po angielsku).
 function AgentBriefing({ audit }: { audit: AuditEntry[] }) {
   const b = audit.findLast((e) => e.briefing)?.briefing
   if (!b) return null
+  const reply = polishReply(b.reply)
+  if (!b.pending && !b.error && !reply && !b.proposed?.length) return null // nic po polsku do pokazania
   return (
-    <section className="flex flex-col gap-1 rounded-lg border border-sky-200 bg-sky-50/60 p-3 dark:border-sky-900 dark:bg-sky-950/30">
-      <div className="flex items-center justify-between gap-2">
+    <details className="group rounded-lg border border-sky-200 bg-sky-50/60 p-3 dark:border-sky-900 dark:bg-sky-950/30">
+      <summary className="flex cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden">
+        <ChevronDownIcon className="size-3.5 -rotate-90 text-muted-foreground transition-transform group-open:rotate-0" aria-hidden="true" />
         <SectionLabel>Odprawa agenta</SectionLabel>
-        {b.tools && b.tools.length > 0 && (
-          <span className="text-[10px] text-muted-foreground" title={b.tools.join(", ")}>
-            narzędzia: {b.tools.length}
-          </span>
-        )}
-      </div>
+        <span className="ml-auto text-[11px] text-muted-foreground">
+          {b.pending ? "analizuje…" : b.error ? "błąd" : b.tools?.length ? `narzędzia: ${b.tools.length}` : ""}
+        </span>
+      </summary>
+      <div className="mt-1.5 flex flex-col gap-1">
       {b.pending ? (
         <p className="text-sm text-muted-foreground">Agent analizuje zgłoszenie…</p>
       ) : b.error ? (
         <p className="text-sm text-red-700 dark:text-red-400">Agent nie zadziałał: {b.error}</p>
       ) : (
-        <p className="text-sm leading-relaxed whitespace-pre-line">{b.reply}</p>
+        reply && <p className="text-sm leading-relaxed whitespace-pre-line">{reply}</p>
       )}
       {b.proposed && b.proposed.length > 0 && (
         <p className="text-xs text-amber-800 dark:text-amber-300">
           Proponuje (wymaga Twojej decyzji): {b.proposed.join("; ")}
         </p>
       )}
-    </section>
+      </div>
+    </details>
   )
 }
 
