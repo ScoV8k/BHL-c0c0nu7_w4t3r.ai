@@ -116,3 +116,12 @@ def test_inline_analysis_ends_with_briefing(client, agent_on, monkeypatch, tools
     job = client.post(f"/incidents/{iid}/analyze").json()
     assert job["state"] == "done" and "agent" in job["step"]
     assert briefing(iid)[0]["result"]["reply"] == "Zalana piwnica, etykieta do sprawdzenia."
+
+
+def test_briefing_cannot_cancel_incident(tools_api):
+    """B1: anulowanie zwalnia jednostki i odwołuje wolontariuszy, więc w odprawie jest tylko propozycją."""
+    before = repo.get_incident(6)["status"]
+    llm = FakeLLM(call("cancel_incident", incident_id=6, reason="duplikat"), {"content": "Proponuję anulować.", "tool_calls": []})
+    out = agent_hook.run(6, llm=llm)
+    assert out["proposed"] == [{"tool": "cancel_incident", "arguments": {"incident_id": 6, "reason": "duplikat"}}]
+    assert repo.get_incident(6)["status"] == before != "anulowane"

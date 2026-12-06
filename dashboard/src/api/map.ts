@@ -205,6 +205,7 @@ const TOOL_PL: Record<string, string> = {
   dispatch_units: "wysłanie jednostek",
   edit_dispatch: "zmiana jednostek",
   close_incident: "zamknięcie zgłoszenia",
+  cancel_incident: "anulowanie zgłoszenia",
 }
 function briefing(a: Row): Briefing | undefined {
   if (a.action === "agent_briefing_start") return { pending: true }

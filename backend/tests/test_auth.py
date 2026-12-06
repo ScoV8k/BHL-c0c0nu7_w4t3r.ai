@@ -134,11 +134,13 @@ def test_audit_and_phone_numbers_are_not_public(client, secured):
     assert client.get("/volunteers", headers=AG).status_code == 200 and client.get("/audit", headers=OP).status_code == 200
 
 
-def test_pause_is_operator_only_but_agent_may_cancel_and_patch(client, secured):
+def test_pause_and_cancel_are_operator_only(client, secured):
     inc = client.get("/incidents", headers=AG).json()[0]
     assert client.post(f"/incidents/{inc['id']}/volunteers/pause", json={"paused": True}, headers=AG).status_code == 403
     assert client.post(f"/incidents/{inc['id']}/volunteers/pause", json={"paused": True}, headers=OP).status_code == 200
-    assert client.post(f"/incidents/{inc['id']}/cancel", json={"reason": "duplikat"}, headers=AG).status_code == 200
+    assert client.post(f"/incidents/{inc['id']}/cancel", json={"reason": "duplikat"}, headers=AG).status_code == 403
+    assert client.get(f"/incidents/{inc['id']}", headers=OP).json()["status"] != "anulowane"
+    assert client.post(f"/incidents/{inc['id']}/cancel", json={"reason": "duplikat"}, headers=OP).status_code == 200
 
 
 def test_sms_gateway_and_health_stay_open(client, secured):

@@ -259,7 +259,8 @@ def patch_incident(incident_id: int, b: PatchIn, p: Principal = Depends(auth.pri
 
 
 @app.post("/incidents/{incident_id}/cancel")
-def cancel(incident_id: int, b: CancelIn, p: Principal = Depends(auth.principal)):
+def cancel(incident_id: int, b: CancelIn, p: Principal = Depends(auth.operator_only)):
+    """Tylko człowiek: anulowanie zwalnia jednostki i odwołuje wolontariuszy SMS-em."""
     repo.cancel_incident(incident_id, b.reason, p.actor(b.actor))
     return {"ok": True}
 

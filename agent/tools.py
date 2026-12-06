@@ -351,9 +351,10 @@ DISPATCHER_TOOLS = [
                                      "units_needed / volunteers_needed a number; address as text"),
                          "version": _p("integer", "Current incident version (from get_incident)")},
           "required": ["incident_id", "field", "value", "version"]}, update_incident_field),
-    Tool("cancel_incident", "Cancel an incident with a reason (nothing is deleted).",
+    Tool("cancel_incident", "Cancel an incident with a reason (nothing is deleted). Releases units and volunteers. "
+         "Requires operator approval.",
          {"properties": {"incident_id": _ID, "reason": _p("string", "Why it is cancelled")},
-          "required": ["incident_id", "reason"]}, cancel_incident),
+          "required": ["incident_id", "reason"]}, cancel_incident, needs_approval=True),
     Tool("find_volunteers", "Find and rank volunteers near the incident who have the required skills.",
          {"properties": {"incident_id": _ID, "limit": _p("integer", "Max candidates")},
           "required": ["incident_id"]}, find_volunteers),

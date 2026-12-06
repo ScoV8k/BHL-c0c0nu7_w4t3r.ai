@@ -46,8 +46,8 @@ res.reply, res.tool_calls, res.stop_reason      # "answer" albo "max_steps"
 ## Narzędzia
 | Kanał | Narzędzia | Zgoda |
 |---|---|---|
-| `dispatcher` | `list_incidents`, `get_incident`, `queue_summary`, `explain_priority`, `get_resource_status`, `compute_gap`, `suggest_units`, `suggest_followup_questions`, `update_incident_field`, `cancel_incident`, `find_volunteers`, `notify_volunteers`, `classify_report` | nie |
-| `dispatcher` | `dispatch_units`, `edit_dispatch`, `close_incident` | **tak** (`approve`) |
+| `dispatcher` | `list_incidents`, `get_incident`, `queue_summary`, `explain_priority`, `get_resource_status`, `compute_gap`, `suggest_units`, `suggest_followup_questions`, `update_incident_field`, `find_volunteers`, `notify_volunteers`, `classify_report` | nie |
+| `dispatcher` | `dispatch_units`, `edit_dispatch`, `close_incident`, `cancel_incident` | **tak** (`approve`; `/cancel` tylko z tokenem operatora) |
 | `volunteer` | `register_volunteer`, `update_volunteer_profile`, `record_consent`, `handle_sms_reply`, `report_problem` | nie |
 
 Kanał wolontariusza nie widzi narzędzi dyspozytorskich (nie trafiają do modelu), a wywołanie ich i tak jest odrzucane.

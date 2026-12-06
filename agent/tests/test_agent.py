@@ -127,7 +127,8 @@ def test_dangerous_tool_runs_after_approval():
 
 
 def test_approval_flags_match_doc():
-    assert {t.name for t in T.DISPATCHER_TOOLS if t.needs_approval} == {"dispatch_units", "edit_dispatch", "close_incident"}
+    assert {t.name for t in T.DISPATCHER_TOOLS if t.needs_approval} == {"dispatch_units", "edit_dispatch", "close_incident",
+                                                                         "cancel_incident"}
     assert not any(t.needs_approval for t in T.VOLUNTEER_TOOLS)
 
 
