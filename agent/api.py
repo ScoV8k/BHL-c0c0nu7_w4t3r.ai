@@ -8,7 +8,7 @@ import os
 
 import httpx
 
-API = os.environ.get("BHL_API", "http://127.0.0.1:8000").rstrip("/")
+API = (os.environ.get("BHL_API") or "http://127.0.0.1:8000").rstrip("/")   # pusta wartość = domyślny adres
 _client = None
 
 

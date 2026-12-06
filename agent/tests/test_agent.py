@@ -311,3 +311,13 @@ def test_tool_schema_shape():
     assert s["type"] == "function" and s["function"]["name"] == "dispatch_units"
     assert s["function"]["parameters"]["type"] == "object"
     assert s["function"]["parameters"]["required"] == ["incident_id", "unit_type", "count"]
+
+
+def test_empty_bhl_api_falls_back_to_default(monkeypatch):
+    import importlib
+    monkeypatch.setenv("BHL_API", "")
+    try:
+        assert importlib.reload(api).API == "http://127.0.0.1:8000"
+    finally:
+        monkeypatch.delenv("BHL_API")
+        importlib.reload(api)          # moduł jak przed testem (fixture backend i tak ustawia klienta od nowa)

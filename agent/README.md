@@ -68,7 +68,7 @@ Nowe narzędzie: funkcja + `Tool(name, description, parameters, handler, needs_a
 stdout niesie tylko ramki protokołu; `sys.stdout` jest przekierowany na stderr, więc `print` w narzędziach go nie zepsuje.
 
 Podłączenie: skopiuj `agent/acp.example.json` do `~/.jetbrains/acp.json` (albo dopisz wpis do `agent_servers`),
-popraw ścieżki absolutne, zrestartuj Air i wybierz agenta „Dyspozytor 112” w czacie agenta.
+podmień `command` i `PYTHONPATH` na ścieżki do swojego repo i venv, zrestartuj Air i wybierz agenta „Dyspozytor 112” w czacie agenta.
 
 | ACP | Agent |
 |---|---|
@@ -79,7 +79,7 @@ popraw ścieżki absolutne, zrestartuj Air i wybierz agenta „Dyspozytor 112”
 | `session/cancel` | `should_stop` przerywa pętlę; otwarte pytanie o zgodę = odmowa; `stopReason: cancelled` |
 | `stopReason` | `end_turn`, `max_turn_requests` (limit kroków), `cancelled` |
 
-Audyt: stderr zawsze; gdy ustawione `BHL_API` (np. `http://127.0.0.1:8001`), także `POST /audit` z `X-Role: agent`
+Audyt: stderr zawsze; gdy ustawione `BHL_API` (np. `http://127.0.0.1:8000`, backend), także `POST /audit` z `X-Role: agent`
 (i `X-Token: $BHL_AGENT_TOKEN`, jeśli ustawiony). Uwaga: basal i uvicorn domyślnie chcą portu 8000, uruchom backend na innym.
 Kanał wolontariuszy nie idzie przez ACP (to SMS).
 

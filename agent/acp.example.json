@@ -8,7 +8,7 @@
         "AGENT_MODEL": "Qwen-9B-uncensored:latest",
         "OLLAMA_URL": "http://127.0.0.1:11434",
         "BASAL_URL": "http://127.0.0.1:8010",
-        "BHL_API": ""
+        "BHL_API": "http://127.0.0.1:8000"
       }
     }
   }
