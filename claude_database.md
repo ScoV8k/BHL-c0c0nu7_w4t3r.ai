@@ -77,7 +77,7 @@ Pola: `priority` (P1..P4), `kind` (event_type), `scenario` (1..4), `units_needed
 | Priorytet | `P1` zagrożenie życia, `P2` pilne, `P3` normalne, `P4` niskie |
 | Rodzaj (`kind`) | `medical`, `accident`, `fire`, `missing_person`, `aftermath_of_natural_disaster`, `daily_help`, `other` |
 | Scenariusz | `1` tylko wolontariusze, `2` most do przyjazdu służb, `3` wielu wolontariuszy, `4` tylko służby |
-| Osie etykiet | `event_type`, `life_danger`, `critical_time`, `injured_people`, `safe_for_volunteers`, `hands_demand` |
+| Osie etykiet | z klasyfikatora: `event_type`, `life_danger`, `critical_time`, `injured_people`, `safe_for_volunteers`, `hands_demand`; dodatkowe: `critical_condition`, `trapped`, `escalating`, `vulnerable_people`, `extra_hazard`, `access_blocked`, `address_uncertain`, `equipment_needed` (źródło: `backend/config/labels.yaml`) |
 | Jednostka | typ: `karetka`, `straz`, `policja`; status: `wolna`, `wyslana`, `na_miejscu`, `powrot`, `niedostepna` |
 | Wolontariusz | `oczekuje` -> `aktywny` (po zgodzie i pozycji) lub `nieaktywny` (STOP) |
 | Przydział (8) | `proponowany`, `powiadomiony`, `zgoda`, `odmowa`, `brak_odpowiedzi`, `w_toku`, `zakonczony`, `przerwany` |

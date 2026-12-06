@@ -13,13 +13,33 @@ def _answer(q, choice=None, value=True):
 
 
 def test_axes_and_values_are_identical():
-    assert set(bc.QUESTIONS) == set(repo.LABEL_AXES)
+    """Klasyfikator nadaje 6 osi; backend zna 14 (reszta to osie z labels.yaml, których nadawcą jest LLM/operator).
+    Każda oś klasyfikatora musi istnieć w backendzie z IDENTYCZNYMI wartościami."""
+    assert set(bc.QUESTIONS) <= set(repo.LABEL_AXES)
     assert list(bc.EVENT_TYPES) == repo.KINDS
     assert list(bc.VICTIMS) == list(repo.VICTIMS)
     assert list(bc.HANDS) == repo.LABEL_VALUES["hands_demand"]
     for axis, q in bc.QUESTIONS.items():
-        if q["type"] == "noul":
-            assert repo.LABEL_VALUES[axis] == [True, False]
+        expected = [True, False] if q["type"] == "noul" else list(q["criteria"])
+        assert repo.LABEL_VALUES[axis] == expected, axis
+
+
+def test_classifier_output_goes_straight_into_rules_engine():
+    """Wynik klasyfikatora (wszystkie osie, wszystkie wartości) przechodzi przez silnik reguł bez mapowania nazw."""
+    from backend.app import rules
+    for kind in bc.EVENT_TYPES:
+        labels = {axis: bc._label(_answer(q, choice=next(iter(q.get("criteria", {})), None))) for axis, q in bc.QUESTIONS.items()}
+        labels["event_type"] = bc._label(_answer(bc.QUESTIONS["event_type"], choice=kind))
+        r = rules.evaluate(labels, eta={"services_min": 20, "volunteer_min": 5})
+        assert r["priority"] in rules.PRIORITIES and r["scenario"] in (1, 2, 3, 4)
+
+
+def test_new_axes_are_validated_in_backend_too(client):
+    iid = client.post("/ingest/transcript", json={"text": "Test."}).json()["incident_id"]
+    ok = {"trapped": {"value": True, "confidence": 0.9}, "extra_hazard": {"value": "electricity", "confidence": 0.9}}
+    assert client.post(f"/incidents/{iid}/evaluate", json={"labels": ok}).status_code == 200
+    for bad in ({"extra_hazard": {"value": "prad", "confidence": 0.9}}, {"trapped": {"value": "tak", "confidence": 0.9}}):
+        assert client.post(f"/incidents/{iid}/evaluate", json={"labels": bad}).status_code == 422
 
 
 @pytest.mark.parametrize("kind", list(bc.EVENT_TYPES))

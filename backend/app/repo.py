@@ -14,7 +14,7 @@ Każda funkcja przyjmuje opcjonalne `c` (otwarte połączenie), żeby dało się
 import contextlib, functools, json, math, pathlib, re
 import yaml
 from datetime import datetime, timedelta, timezone
-from . import db
+from . import db, rules
 
 KINDS = ["medical", "accident", "fire", "missing_person", "aftermath_of_natural_disaster", "daily_help", "other"]
 PRIORITIES = ["P1", "P2", "P3", "P4"]
@@ -24,11 +24,11 @@ VOLUNTEER_ONLY_SCENARIOS = {1, 3}          # zamyka je KONIEC od wolontariusza
 SKILLS = ["first_aid", "car", "search", "cleanup", "care", "carrying", "transport"]
 EDITABLE_FIELDS = {"priority", "kind", "scenario", "units_needed"}    # z {value, source, at, author}
 PLAIN_FIELDS = {"address", "lat", "lon", "short", "victims", "volunteers_needed"}
-LABEL_AXES = ["event_type", "life_danger", "critical_time", "injured_people",
-              "safe_for_volunteers", "hands_demand"]
-# dozwolone wartości osi (słownictwo jak w basal/classify.py; tak/nie to bool). Nieznana wartość = 422, nie cicha śmieć.
-LABEL_VALUES = {"event_type": KINDS, "injured_people": list(VICTIMS), "hands_demand": ["low", "high"],
-                "life_danger": [True, False], "critical_time": [True, False], "safe_for_volunteers": [True, False]}
+LABEL_AXES = list(rules.load_axes())          # z backend/config/labels.yaml (jedno źródło prawdy)
+# dozwolone wartości osi, wyprowadzone z labels.yaml (słownictwo jak w basal/classify.py; tak/nie to bool).
+# Nieznana wartość = 422, nie cicha śmieć. Rodzaje zdarzeń (KINDS) muszą się zgadzać z osią event_type.
+LABEL_VALUES = {axis: ([True, False] if a["typ"] == "noul" else list(a["wartosci"])) for axis, a in rules.load_axes().items()}
+assert LABEL_VALUES["event_type"] == KINDS and LABEL_VALUES["injured_people"] == list(VICTIMS), "labels.yaml rozjechał się z repo.py"
 REVIEW_BELOW = 0.6        # pewność etykiety poniżej progu => znacznik 'do sprawdzenia'
 ANSWER_TTL_MIN = 3        # brak odpowiedzi wolontariusza => kolejny kandydat
 EXTRA_CANDIDATES = 0      # dokumentacja: o 1-2 osoby więcej niż trzeba; wstrzymane (commit 686a4b5)
