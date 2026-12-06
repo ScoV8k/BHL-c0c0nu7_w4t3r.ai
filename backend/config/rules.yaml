@@ -2,7 +2,7 @@
 # AI proponuje etykiety, TEN plik rozstrzyga priorytet i scenariusz, człowiek zatwierdza.
 #
 # Warunek ("jesli") to słownik {oś: wartość} albo {oś: [wartość1, wartość2]} (dowolna z listy).
-# Wszystkie osie w warunku muszą pasować (AND). Wartości boolowskie piszemy "tak"/"nie".
+# Wszystkie osie w warunku muszą pasować (AND). Wartości tak/nie piszemy jako true/false (jak w klasyfikatorze).
 # Oś z pewnością < pewnosc_minimalna jest liczona zachowawczo (wartość "gorsza" z labels.yaml)
 # i dostaje znacznik "do sprawdzenia".
 
@@ -10,18 +10,18 @@ pewnosc_minimalna: 0.6
 
 # ---- 1. Punkty -> priorytet. Każda pasująca reguła dodaje "pkt".
 punkty:
-  - {id: zagrozenie_zycia,        jesli: {zagrozenie_zycia: tak},           pkt: 5}
-  - {id: czas_krytyczny,          jesli: {czas_krytyczny: tak},             pkt: 2}
-  - {id: poszkodowani_2_5,        jesli: {poszkodowani: "2-5"},             pkt: 1}
-  - {id: poszkodowani_6_plus,     jesli: {poszkodowani: "6+"},              pkt: 2}
-  - {id: rodzaj_medyczne,         jesli: {rodzaj_zdarzenia: medyczne},      pkt: 1}
-  - {id: rodzaj_skutki_zywiolu,   jesli: {rodzaj_zdarzenia: skutki_zywiolu},    pkt: 1}
+  - {id: life_danger,        jesli: {life_danger: true},           pkt: 5}
+  - {id: critical_time,          jesli: {critical_time: true},             pkt: 2}
+  - {id: injured_people_2_5,        jesli: {injured_people: "2-5"},             pkt: 1}
+  - {id: injured_people_6_plus,     jesli: {injured_people: "6+"},              pkt: 2}
+  - {id: event_medical,           jesli: {event_type: medical},      pkt: 1}
+  - {id: rodzaj_skutki_zywiolu,   jesli: {event_type: aftermath_of_natural_disaster},    pkt: 1}
   # nowe osie
-  - {id: uwiezieni,               jesli: {uwiezieni: tak},                  pkt: 2}
-  - {id: zagrozenie_narasta,      jesli: {zagrozenie_narasta: tak},         pkt: 1}
-  - {id: osoba_wrazliwa_dziecko,  jesli: {osoby_wrazliwe: dziecko},         pkt: 1}
-  - {id: osoba_wrazliwa_senior,   jesli: {osoby_wrazliwe: [senior, niepelnosprawnosc_lub_choroba]}, pkt: 1}
-  - {id: zagrozenie_dodatkowe,    jesli: {zagrozenie_dodatkowe: [prad, gaz, chemikalia, konstrukcja]}, pkt: 1}
+  - {id: trapped,               jesli: {trapped: true},                  pkt: 2}
+  - {id: escalating,      jesli: {escalating: true},         pkt: 1}
+  - {id: vulnerable_child,  jesli: {vulnerable_people: child},         pkt: 1}
+  - {id: vulnerable_senior,   jesli: {vulnerable_people: [senior, disability_or_illness]}, pkt: 1}
+  - {id: extra_hazard,    jesli: {extra_hazard: [electricity, gas, chemicals, structural]}, pkt: 1}
 
 progi:               # minimalna liczba punktów
   P1: 6
@@ -31,70 +31,70 @@ progi:               # minimalna liczba punktów
 
 # ---- 2. Reguły twarde: wymuszają minimalny priorytet niezależnie od punktów.
 reguly_twarde:
-  - {id: zycie,        jesli: {zagrozenie_zycia: tak},                      priorytet_min: P1}
-  - {id: zatrzymanie,  jesli: {kategoria_krytyczna: zatrzymanie_krazenia},  priorytet_min: P1}
-  - {id: utoniecie,    jesli: {kategoria_krytyczna: utoniecie},             priorytet_min: P1}
-  - {id: odciety_narasta, jesli: {uwiezieni: tak, zagrozenie_narasta: tak}, priorytet_min: P2}
-  - {id: dziecko_uwiezione, jesli: {uwiezieni: tak, osoby_wrazliwe: dziecko}, priorytet_min: P2}
-  - {id: dziecko_odciete_narasta, jesli: {uwiezieni: tak, osoby_wrazliwe: dziecko, zagrozenie_narasta: tak}, priorytet_min: P1}
+  - {id: zycie,        jesli: {life_danger: true},                      priorytet_min: P1}
+  - {id: zatrzymanie,  jesli: {critical_condition: cardiac_arrest},  priorytet_min: P1}
+  - {id: drowning,    jesli: {critical_condition: drowning},             priorytet_min: P1}
+  - {id: odciety_narasta, jesli: {trapped: true, escalating: true}, priorytet_min: P2}
+  - {id: dziecko_uwiezione, jesli: {trapped: true, vulnerable_people: child}, priorytet_min: P2}
+  - {id: dziecko_odciete_narasta, jesli: {trapped: true, vulnerable_people: child, escalating: true}, priorytet_min: P1}
 
 # ---- 3. Blokady wolontariuszy: wymuszają scenariusz 4 (tylko służby), przebijają etykietę "bezpieczne".
 blokady_wolontariuszy:
-  - {id: zagrozenie_dodatkowe, jesli: {zagrozenie_dodatkowe: [prad, gaz, chemikalia, konstrukcja]}}
-  - {id: adres_niepewny,       jesli: {adres_niepewny: tak}}     # do czasu potwierdzenia adresu
-  - {id: uwiezieni,            jesli: {uwiezieni: tak}}          # odcięci ratują służby, nie wolontariusze
-  - {id: pozar,                jesli: {rodzaj_zdarzenia: pozar}}
-  - {id: niebezpieczne,        jesli: {bezpieczne_dla_wolontariusza: nie}}
+  - {id: extra_hazard, jesli: {extra_hazard: [electricity, gas, chemicals, structural]}}
+  - {id: address_uncertain,       jesli: {address_uncertain: true}}     # do czasu potwierdzenia adresu
+  - {id: trapped,            jesli: {trapped: true}}          # odcięci ratują służby, nie wolontariusze
+  - {id: fire,                jesli: {event_type: fire}}
+  - {id: niebezpieczne,        jesli: {safe_for_volunteers: false}}
 
 # ---- 4. Umiejętności wolontariusza: z rodzaju zdarzenia i potrzebnego sprzętu, nigdy od modelu.
 umiejetnosci_wg_rodzaju:
-  medyczne: [pierwsza_pomoc]
-  zaginiecie: [poszukiwania]
-  skutki_zywiolu: [sprzatanie, noszenie]
-  pomoc_codzienna: [opieka, transport]
+  medical: [first_aid]
+  missing_person: [search]
+  aftermath_of_natural_disaster: [cleanup, carrying]
+  daily_help: [care, transport]
 umiejetnosci_wg_sprzetu:
-  samochod: [samochod]
-  nosze: [noszenie]
-  pompa: [sprzatanie]
-  lodz: []             # brak wolontariuszy z łodzią: sprzęt wymaga służb (patrz sprzet_tylko_sluzby)
-sprzet_tylko_sluzby: [lodz]
+  car: [car]
+  stretcher: [carrying]
+  pump: [cleanup]
+  boat: []             # brak wolontariuszy z łodzią: sprzęt wymaga służb (patrz sprzet_tylko_sluzby)
+sprzet_tylko_sluzby: [boat]
 
 # ---- 5. Scenariusze (warunki wejścia; scenariusz 4 = wszystko pozostałe).
 scenariusze:
   tylko_wolontariusze:         # 1
-    rodzaje: [pomoc_codzienna, skutki_zywiolu]
-    wymaga: {zagrozenie_zycia: nie, bezpieczne_dla_wolontariusza: tak, potrzebne_rece: mało}
+    rodzaje: [daily_help, aftermath_of_natural_disaster]
+    wymaga: {life_danger: false, safe_for_volunteers: true, hands_demand: low}
     wolontariusze: 2
   most_do_sluzb:               # 2: warunki luki liczy kod (ETA, okno), tu tylko etykiety
-    wymaga: {czas_krytyczny: tak, bezpieczne_dla_wolontariusza: tak}
+    wymaga: {critical_time: true, safe_for_volunteers: true}
     wolontariusze: 2
   wielu_wolontariuszy:         # 3
-    rodzaje: [zaginiecie, skutki_zywiolu]
-    wymaga: {potrzebne_rece: dużo, bezpieczne_dla_wolontariusza: tak}
+    rodzaje: [missing_person, aftermath_of_natural_disaster]
+    wymaga: {hands_demand: high, safe_for_volunteers: true}
     wolontariusze: [5, 20]
 
-# ---- 6. Okna krytyczne (minuty) wg kategorii_krytycznej; brak wpisu = brak okna. Wartości robocze.
+# ---- 6. Okna krytyczne (minuty) wg critical_condition; brak wpisu = brak okna. Wartości robocze.
 okna_krytyczne_min:
-  zatrzymanie_krazenia: 5
-  zawal_zaslabniecie: 10
-  uraz_bez_krwotoku: 20
-  utoniecie: 5           # propozycja do akceptacji zespołu
+  cardiac_arrest: 5
+  heart_attack_or_collapse: 10
+  injury_without_bleeding: 20
+  drowning: 5           # propozycja do akceptacji zespołu
 
 # ---- 7. ETA (symulacja!): odległość / prędkość + czas do zwolnienia jednostki.
 predkosci_kmh:
   sluzby: 40
   wolontariusz: 25
 mnozniki_eta:            # gdy etykieta pasuje, ETA jest mnożone
-  - {id: utrudniony_dojazd, jesli: {utrudniony_dojazd: tak}, mnoznik: 1.5}
+  - {id: access_blocked, jesli: {access_blocked: true}, mnoznik: 1.5}
 
 # ---- 8. Jednostki służb (liczba do zatwierdzenia przez operatora).
 jednostki:
-  - {id: karetka,  jesli: {rodzaj_zdarzenia: medyczne},  liczba: 1}
-  - {id: karetka,  jesli: {kategoria_krytyczna: [zatrzymanie_krazenia, zawal_zaslabniecie, utoniecie]}, liczba: 1}
-  - {id: straz,    jesli: {rodzaj_zdarzenia: pozar},     liczba: 1}
-  - {id: straz,    jesli: {uwiezieni: tak},              liczba: 1}
-  - {id: straz,    jesli: {potrzebny_sprzet: lodz},      liczba: 1}
-  - {id: karetka,  jesli: {poszkodowani: "6+", rodzaj_zdarzenia: [medyczne, wypadek, pozar]}, liczba: 2}
-  - {id: straz,    jesli: {poszkodowani: "6+", rodzaj_zdarzenia: skutki_zywiolu}, liczba: 1}
-  - {id: straz,    jesli: {zagrozenie_zycia: tak, rodzaj_zdarzenia: skutki_zywiolu}, liczba: 1}
+  - {id: karetka,  jesli: {event_type: medical},  liczba: 1}
+  - {id: karetka,  jesli: {critical_condition: [cardiac_arrest, heart_attack_or_collapse, drowning]}, liczba: 1}
+  - {id: straz,    jesli: {event_type: fire},     liczba: 1}
+  - {id: straz,    jesli: {trapped: true},              liczba: 1}
+  - {id: straz,    jesli: {equipment_needed: boat},      liczba: 1}
+  - {id: karetka,  jesli: {injured_people: "6+", event_type: [medical, accident, fire]}, liczba: 2}
+  - {id: straz,    jesli: {injured_people: "6+", event_type: aftermath_of_natural_disaster}, liczba: 1}
+  - {id: straz,    jesli: {life_danger: true, event_type: aftermath_of_natural_disaster}, liczba: 1}
 jednostki_domyslne_do_priorytetu: P3   # gdy scenariusz wymaga służb, a żadna reguła wyżej nie pasuje: 1 jednostka; P4 = 0 (decyduje operator)

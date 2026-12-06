@@ -15,12 +15,12 @@ import contextlib, json, math
 from datetime import datetime, timedelta, timezone
 from . import db, rules
 
-KINDS = ["medyczne", "wypadek", "pozar", "zaginiecie", "skutki_zywiolu", "pomoc_codzienna", "inne"]
+KINDS = ["medical", "accident", "fire", "missing_person", "aftermath_of_natural_disaster", "daily_help", "other"]
 PRIORITIES = ["P1", "P2", "P3", "P4"]
 VICTIMS = ("0", "1", "2-5", "6+")           # "0" = brak poszkodowanych; NULL = nie wiadomo
 SCENARIOS_WITH_VOLUNTEERS = {1, 2, 3}      # 4 = tylko służby
 VOLUNTEER_ONLY_SCENARIOS = {1, 3}          # zamyka je KONIEC od wolontariusza
-SKILLS = ["pierwsza_pomoc", "samochod", "poszukiwania", "sprzatanie", "opieka", "noszenie", "transport"]
+SKILLS = ["first_aid", "car", "search", "cleanup", "care", "carrying", "transport"]
 EDITABLE_FIELDS = {"priority", "kind", "scenario", "units_needed"}    # z {value, source, at, author}
 PLAIN_FIELDS = {"address", "lat", "lon", "short", "victims", "volunteers_needed"}
 LABEL_AXES = list(rules.load_axes())          # z backend/config/labels.yaml
@@ -330,7 +330,7 @@ def evaluate_incident(incident_id, summary=None, fields=None, labels=None, resul
                 _add_suggestion(c, incident_id, k, v, f"LLM wyciągnął {k}={v}; w zgłoszeniu jest {inc[k]}")
         for axis, lab in (labels or {}).items():
             applied[f"labels.{axis}"] = _apply_label(c, incident_id, axis, lab["value"], lab.get("confidence"), "ai")
-            if axis == "rodzaj_zdarzenia":
+            if axis == "event_type":
                 applied["kind"] = _apply_field(c, incident_id, "kind", lab["value"], "ai", actor)
         if result:
             for f in ("priority", "scenario", "units_needed"):

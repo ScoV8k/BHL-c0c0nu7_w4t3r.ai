@@ -54,7 +54,7 @@ Dokument: "każde edytowalne pole ma cztery części: wartość, źródło, czas
  "units_needed": {"value": 1, "source": "ai", "at": "...", "author": "ai"}}
 ```
 
-Pola: `priority` (P1..P4), `kind` (rodzaj_zdarzenia), `scenario` (1..4), `units_needed`. Zwykłe pola
+Pola: `priority` (P1..P4), `kind` (event_type), `scenario` (1..4), `units_needed`. Zwykłe pola
 (`address`, `lat`, `lon`, `short`, `victims`, `volunteers_needed`) są osobnymi kolumnami; ich zmiany śledzi `audit_log`.
 `priority_rank` to generowana kolumna z `fields` (do sortowania i indeksu bez parsowania JSON).
 
@@ -72,13 +72,13 @@ Pola: `priority` (P1..P4), `kind` (rodzaj_zdarzenia), `scenario` (1..4), `units_
 |---|---|
 | Status zgłoszenia | `nowe`, `ocenione`, `przydzielone`, `w_toku`, `zakonczone`, `anulowane` |
 | Priorytet | `P1` zagrożenie życia, `P2` pilne, `P3` normalne, `P4` niskie |
-| Rodzaj (`kind`) | `medyczne`, `wypadek`, `pozar`, `zaginiecie`, `skutki_zywiolu`, `pomoc_codzienna`, `inne` |
+| Rodzaj (`kind`) | `medyczne`, `wypadek`, `pozar`, `zaginiecie`, `aftermath_of_natural_disaster`, `daily_help`, `inne` |
 | Scenariusz | `1` tylko wolontariusze, `2` most do przyjazdu służb, `3` wielu wolontariuszy, `4` tylko służby |
-| Osie etykiet | `rodzaj_zdarzenia`, `zagrozenie_zycia`, `czas_krytyczny`, `poszkodowani`, `bezpieczne_dla_wolontariusza`, `potrzebne_rece` |
+| Osie etykiet | `event_type`, `life_danger`, `critical_time`, `poszkodowani`, `safe_for_volunteers`, `hands_demand` |
 | Jednostka | typ: `karetka`, `straz`, `policja`; status: `wolna`, `wyslana`, `na_miejscu`, `powrot`, `niedostepna` |
 | Wolontariusz | `oczekuje` -> `aktywny` (po zgodzie i pozycji) lub `nieaktywny` (STOP) |
 | Przydział (8) | `proponowany`, `powiadomiony`, `zgoda`, `odmowa`, `brak_odpowiedzi`, `w_toku`, `zakonczony`, `przerwany` |
-| Umiejętności | `pierwsza_pomoc`, `samochod`, `poszukiwania`, `sprzatanie`, `opieka`, `noszenie`, `transport` |
+| Umiejętności | `first_aid`, `samochod`, `poszukiwania`, `sprzatanie`, `opieka`, `noszenie`, `transport` |
 
 SMS od wolontariusza: `START` (profil `oczekuje`), `TAK`, `NIE`, `KONIEC`, `PROBLEM`, `STOP`. Numer spoza bazy
 nic nie zmienia (poza `START`), a kanał wolontariuszy nigdy nie tworzy zgłoszeń. Brak odpowiedzi w 3 minuty
@@ -189,4 +189,4 @@ Nowa funkcja: dodaj ją do `repo.py` (z `audit(...)` przy zapisie), endpoint do 
    zostały zastąpione przez `PROBLEM`.
 7. **Reguły YAML, okna krytyczne i ETA** (silnik C) nie są w bazie. `evaluate` tylko zapisuje ich wynik.
 8. **Poszkodowani:** kolumna `victims` ma wartości `0`, `1`, `2-5`, `6+` (ASCII; `0` = brak poszkodowanych, `NULL` = nie wiadomo), a etykieta `poszkodowani` w dashboardzie
-   `"2–5"` (en dash). Warto ujednolicić po stronie interfejsu.
+   `"2-5"` (en dash). Warto ujednolicić po stronie interfejsu.

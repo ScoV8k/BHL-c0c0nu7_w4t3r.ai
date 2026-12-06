@@ -28,7 +28,9 @@ def load_axes(path=None):
     with open(path or CONFIG_DIR / "labels.yaml", encoding="utf-8") as f:
         axes = yaml.safe_load(f)["osie"]
     for name, a in axes.items():
-        a["wartosci"] = ["tak", "nie"] if a["typ"] == "noul" else [_norm(v) for v in a["wartosci"]]
+        a["wartosci"] = ["true", "false"] if a["typ"] == "noul" else [_norm(v) for v in a["wartosci"]]
+        if "gorsza" in a:
+            a["gorsza"] = _norm(a["gorsza"])
         if "gorsza" in a and a["gorsza"] not in a["wartosci"]:
             raise ConfigError(f"labels.yaml: {name}.gorsza={a['gorsza']} spoza wartości {a['wartosci']}")
     return axes
@@ -43,11 +45,11 @@ def load_rules(path=None):
 
 
 def _norm(v):
-    """tak/nie dla booli, '2–5' -> '2-5', reszta jako tekst bez spacji na brzegach."""
+    """true/false dla booli (jak z klasyfikatora), reszta jako tekst bez spacji na brzegach, en dash -> myślnik."""
     if v is True:
-        return "tak"
+        return "true"
     if v is False:
-        return "nie"
+        return "false"
     return str(v).strip().replace("–", "-").replace("—", "-")
 
 
@@ -78,7 +80,7 @@ def _validate(cfg, axes):
     if set(cfg["progi"]) != set(PRIORITIES):
         raise ConfigError("rules.yaml: progi muszą mieć P1..P4")
     for kind in cfg["okna_krytyczne_min"]:
-        if kind not in axes["kategoria_krytyczna"]["wartosci"]:
+        if kind not in axes["critical_condition"]["wartosci"]:
             raise ConfigError(f"rules.yaml okna_krytyczne_min: nieznana kategoria '{kind}'")
 
 
@@ -146,17 +148,17 @@ def evaluate(labels, eta=None, current_priority=None, cfg=None):
 
     # 2. luka w pomocy
     gap = None
-    window = cfg["okna_krytyczne_min"].get(eff.get("kategoria_krytyczna"))
+    window = cfg["okna_krytyczne_min"].get(eff.get("critical_condition"))
     eta = eta or {}
-    if eff.get("czas_krytyczny") == "tak" and window is not None and eta.get("services_min") is not None:
+    if eff.get("critical_time") == "true" and window is not None and eta.get("services_min") is not None:
         gap = {"eta_min": eta["services_min"], "window_min": window, "gap_min": round(eta["services_min"] - window, 1)}
         reasons.append(f"ETA służb {eta['services_min']:g} min {'>' if gap['gap_min'] > 0 else '<='} okno {window} min")
 
     # 3. scenariusz
     sc = cfg["scenariusze"]
-    kind = eff.get("rodzaj_zdarzenia")
+    kind = eff.get("event_type")
     blocked = [r["id"] for r in cfg["blokady_wolontariuszy"] if _match(r["jesli"], eff)]
-    if eff.get("potrzebny_sprzet") in cfg.get("sprzet_tylko_sluzby", []):
+    if eff.get("equipment_needed") in cfg.get("sprzet_tylko_sluzby", []):
         blocked.append("sprzet_tylko_sluzby")
     scenario = 4
     if blocked:
@@ -173,7 +175,7 @@ def evaluate(labels, eta=None, current_priority=None, cfg=None):
     # 4. umiejętności, liczba wolontariuszy i jednostek
     skills, volunteers = [], 0
     if scenario in (1, 2, 3):
-        for s in cfg["umiejetnosci_wg_rodzaju"].get(kind, []) + cfg["umiejetnosci_wg_sprzetu"].get(eff.get("potrzebny_sprzet"), []):
+        for s in cfg["umiejetnosci_wg_rodzaju"].get(kind, []) + cfg["umiejetnosci_wg_sprzetu"].get(eff.get("equipment_needed"), []):
             if s not in skills:
                 skills.append(s)
         n = sc[SCENARIO_NAMES[scenario]]["wolontariusze"]

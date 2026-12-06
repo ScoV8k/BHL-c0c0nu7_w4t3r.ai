@@ -15,7 +15,7 @@ def _inc(**kw):
     return iid
 
 
-def _vol(n, lat=LAT, lon=LON, skills=("sprzatanie",), trust=1, active=True, **kw):
+def _vol(n, lat=LAT, lon=LON, skills=("cleanup",), trust=1, active=True, **kw):
     vid = repo.register_volunteer(f"+4850{n:07d}")
     repo.update_volunteer_profile(vid, lat=lat, lon=lon, labels=list(skills), trust_level=trust, **kw)
     repo.record_consent(vid)
@@ -59,28 +59,28 @@ def test_empty_chunk_and_unknown_incident(empty_db):
 def test_evaluate_sets_fields_labels_evaluation_and_status(empty_db):
     iid = repo.create_incident()
     repo.evaluate_incident(iid, "Senior zasłabł.", {"address": "Długa 12", "victims": "1"},
-                           {"rodzaj_zdarzenia": {"value": "medyczne", "confidence": 0.91},
-                            "zagrozenie_zycia": {"value": True, "confidence": 0.5}},
-                           dict(priority="P1", scenario=2, reasons=["zagrozenie_zycia"],
-                                gap=dict(unit="karetka", eta_min=28, window_min=10), skills_required=["pierwsza_pomoc"]))
+                           {"event_type": {"value": "medical", "confidence": 0.91},
+                            "life_danger": {"value": True, "confidence": 0.5}},
+                           dict(priority="P1", scenario=2, reasons=["life_danger"],
+                                gap=dict(unit="karetka", eta_min=28, window_min=10), skills_required=["first_aid"]))
     inc = repo.get_incident(iid)
     assert inc["status"] == "ocenione" and inc["summary"] == "Senior zasłabł."
     assert inc["address"] == "Długa 12" and inc["victims"] == "1"
     assert inc["fields"]["priority"]["value"] == "P1" and inc["fields"]["priority"]["source"] == "ai"
-    assert inc["fields"]["kind"]["value"] == "medyczne" and inc["fields"]["scenario"]["value"] == 2
-    assert inc["labels"]["zagrozenie_zycia"]["review"] is True          # pewność < 0,6 => do sprawdzenia
-    assert inc["labels"]["rodzaj_zdarzenia"]["review"] is False
-    assert inc["evaluation"]["gap"]["eta_min"] == 28 and inc["evaluation"]["skills_required"] == ["pierwsza_pomoc"]
+    assert inc["fields"]["kind"]["value"] == "medical" and inc["fields"]["scenario"]["value"] == 2
+    assert inc["labels"]["life_danger"]["review"] is True          # pewność < 0,6 => do sprawdzenia
+    assert inc["labels"]["event_type"]["review"] is False
+    assert inc["evaluation"]["gap"]["eta_min"] == 28 and inc["evaluation"]["skills_required"] == ["first_aid"]
 
 
 def test_ai_never_overwrites_operator_field(empty_db):
     iid = _inc()
     v = repo.get_incident(iid)["version"]
-    repo.update_field(iid, "kind", "wypadek", "operator", v, "operator:ala")
-    repo.evaluate_incident(iid, labels={"rodzaj_zdarzenia": {"value": "pozar", "confidence": 0.9}})
+    repo.update_field(iid, "kind", "accident", "operator", v, "operator:ala")
+    repo.evaluate_incident(iid, labels={"event_type": {"value": "fire", "confidence": 0.9}})
     inc = repo.get_incident(iid)
-    assert inc["fields"]["kind"]["value"] == "wypadek" and inc["fields"]["kind"]["author"] == "operator:ala"
-    assert any(s["field"] == "kind" and s["value"] == "pozar" for s in inc["suggestions"])
+    assert inc["fields"]["kind"]["value"] == "accident" and inc["fields"]["kind"]["author"] == "operator:ala"
+    assert any(s["field"] == "kind" and s["value"] == "fire" for s in inc["suggestions"])
 
 
 def test_priority_rises_automatically_but_falls_only_by_operator(empty_db):
@@ -116,8 +116,8 @@ def test_update_field_validation(empty_db):
 
 def test_operator_edits_label(empty_db):
     iid = _inc()
-    repo.update_field(iid, "labels.bezpieczne_dla_wolontariusza", False, "operator", repo.get_incident(iid)["version"], "a")
-    lab = repo.get_incident(iid)["labels"]["bezpieczne_dla_wolontariusza"]
+    repo.update_field(iid, "labels.safe_for_volunteers", False, "operator", repo.get_incident(iid)["version"], "a")
+    lab = repo.get_incident(iid)["labels"]["safe_for_volunteers"]
     assert lab["value"] is False and lab["source"] == "operator" and lab["review"] is False
 
 
@@ -180,7 +180,7 @@ def test_close_with_services_needs_human(empty_db):
 def test_volunteer_lifecycle_requires_consent(empty_db):
     vid = repo.register_volunteer("+48500")
     assert repo.get_volunteer(vid)["status"] == "oczekuje"
-    repo.update_volunteer_profile(vid, lat=LAT, lon=LON, labels=["pierwsza_pomoc"])
+    repo.update_volunteer_profile(vid, lat=LAT, lon=LON, labels=["first_aid"])
     with pytest.raises(repo.RuleViolation):
         repo.activate_volunteer(vid)                                          # brak zgody
     repo.record_consent(vid); repo.activate_volunteer(vid)
@@ -192,18 +192,18 @@ def test_volunteer_lifecycle_requires_consent(empty_db):
 
 
 def test_find_volunteers_hard_filter_and_ranking(empty_db):
-    near = _vol(1, lat=LAT + 0.005, skills=("pierwsza_pomoc",), trust=1)
-    far = _vol(2, lat=LAT + 0.03, skills=("pierwsza_pomoc",), trust=3)        # ~3,3 km
-    trusted_near = _vol(3, lat=LAT + 0.005, skills=("pierwsza_pomoc", "samochod"), trust=3)
-    _vol(4, skills=("sprzatanie",))                                           # brak umiejętności
-    _vol(5, lat=LAT + 0.5, skills=("pierwsza_pomoc",))                        # poza zasięgiem
-    _vol(6, skills=("pierwsza_pomoc",), active=False)                         # nieaktywny
-    _vol(7, skills=("pierwsza_pomoc",), available=0)                          # niedostępny
-    res = repo.find_volunteers(LAT, LON, ["pierwsza_pomoc"])
+    near = _vol(1, lat=LAT + 0.005, skills=("first_aid",), trust=1)
+    far = _vol(2, lat=LAT + 0.03, skills=("first_aid",), trust=3)        # ~3,3 km
+    trusted_near = _vol(3, lat=LAT + 0.005, skills=("first_aid", "car"), trust=3)
+    _vol(4, skills=("cleanup",))                                           # brak umiejętności
+    _vol(5, lat=LAT + 0.5, skills=("first_aid",))                        # poza zasięgiem
+    _vol(6, skills=("first_aid",), active=False)                         # nieaktywny
+    _vol(7, skills=("first_aid",), available=0)                          # niedostępny
+    res = repo.find_volunteers(LAT, LON, ["first_aid"])
     assert [v["id"] for v in res] == [trusted_near, near, far][:len(res)] and {v["id"] for v in res} == {near, far, trusted_near}
     assert res[0]["id"] == trusted_near and all("score" in v and "distance_km" in v for v in res)
-    assert [v["id"] for v in repo.find_volunteers(LAT, LON, ["pierwsza_pomoc"], limit=1)] == [trusted_near]
-    assert len(repo.find_volunteers(LAT, LON, ["poszukiwania"], strict_skills=False)) > 0
+    assert [v["id"] for v in repo.find_volunteers(LAT, LON, ["first_aid"], limit=1)] == [trusted_near]
+    assert len(repo.find_volunteers(LAT, LON, ["search"], strict_skills=False)) > 0
 
 
 def test_volunteer_with_task_excluded(empty_db):
@@ -245,8 +245,8 @@ def test_full_sms_flow_closes_volunteer_only_incident(empty_db):
 
 
 def test_scenario_2_koniec_does_not_close(empty_db):
-    iid = _inc(res=dict(priority="P1", scenario=2, volunteers_needed=1, skills_required=["pierwsza_pomoc"]))
-    v = _vol(1, skills=("pierwsza_pomoc",)); phone = repo.get_volunteer(v)["phone"]
+    iid = _inc(res=dict(priority="P1", scenario=2, volunteers_needed=1, skills_required=["first_aid"]))
+    v = _vol(1, skills=("first_aid",)); phone = repo.get_volunteer(v)["phone"]
     repo.fill_incident(iid)
     repo.handle_sms(phone, "TAK", "wolontariusz")
     repo.start_assignment(repo.list_assignments(incident_id=iid)[0]["id"])

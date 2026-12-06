@@ -38,7 +38,7 @@ class TranscriptIn(BaseModel):
 class EvaluateIn(BaseModel):
     summary: Optional[str] = None
     fields: dict = {}                      # {"address": ..., "victims": "1"}
-    labels: dict = {}                      # {"zagrozenie_zycia": {"value": true, "confidence": 0.87}, ...}
+    labels: dict = {}                      # {"life_danger": {"value": true, "confidence": 0.87}, ...}
     result: Optional[dict] = None          # wynik silnika reguł: priority, scenario, gap, skills_required, reasons
     actor: str = "ai"
 
