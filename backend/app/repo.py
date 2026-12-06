@@ -299,7 +299,7 @@ def _apply_label(c, incident_id, axis, value, confidence, source):
     return {"applied": True, "suggestion": False}
 
 
-SOURCED_PLAIN = ("address", "victims")    # zwykłe kolumny, których źródło (ai/operator) trzymamy w incidents.fields
+# Zwykłe kolumny (PLAIN_FIELDS) mają źródło (ai/operator) w incidents.fields[pole], jak pola edytowalne.
 
 
 def _set_sourced(c, incident_id, field, value, source, author):
@@ -309,6 +309,32 @@ def _set_sourced(c, incident_id, field, value, source, author):
     fields = _j(_row(c, "SELECT fields FROM incidents WHERE id=?", (incident_id,))["fields"], {})
     fields[field] = {"value": value, "source": source, "at": _now(), "author": author}
     c.execute("UPDATE incidents SET fields=? WHERE id=?", (_dump(fields), incident_id))
+
+
+def _validate_plain(field, value):
+    if field == "victims" and value is not None and value not in VICTIMS:
+        raise RuleViolation("victims: 0 | 1 | 2-5 | 6+")
+    if field == "volunteers_needed" and (isinstance(value, bool) or not isinstance(value, int) or value < 0):
+        raise RuleViolation("volunteers_needed: liczba całkowita >= 0")
+    if field in ("lat", "lon") and value is not None:
+        _check_number({field: value}, field, *((-90, 90) if field == "lat" else (-180, 180)))
+
+
+def _apply_plain(c, incident_id, field, value, source, author):
+    """Zwykłe pole ze źródłem. AI nadpisuje tylko puste pole albo własną wcześniejszą wartość; wartość operatora
+    (lub o nieznanym źródle, np. wpisaną przy tworzeniu zgłoszenia) zostaje, a AI dopisuje tylko sugestię."""
+    if source not in ("ai", "operator"):
+        raise RuleViolation("source: ai | operator")
+    _validate_plain(field, value)
+    _begin(c)
+    cur = _row(c, f"SELECT {field}, fields FROM incidents WHERE id=?", (incident_id,))
+    cur_source = (_j(cur["fields"], {}).get(field) or {}).get("source")
+    empty = cur[field] in (None, "") or (field == "volunteers_needed" and cur[field] == 0 and cur_source is None)
+    if source == "ai" and not empty and cur[field] != value and cur_source != "ai":
+        _add_suggestion(c, incident_id, field, value, f"AI sugeruje {field}={value}; w zgłoszeniu jest {cur[field]}")
+        return {"applied": False, "suggestion": True}
+    _set_sourced(c, incident_id, field, value, source, author)
+    return {"applied": True, "suggestion": False}
 
 
 def update_field(incident_id, field, value, source, version, author, c=None):
@@ -323,15 +349,7 @@ def update_field(incident_id, field, value, source, version, author, c=None):
         if field in EDITABLE_FIELDS:
             res = _apply_field(c, incident_id, field, value, source, author)
         elif field in PLAIN_FIELDS:
-            if field == "victims" and value is not None and value not in VICTIMS:
-                raise RuleViolation("victims: 0 | 1 | 2-5 | 6+")
-            if field in SOURCED_PLAIN:
-                if source not in ("ai", "operator"):
-                    raise RuleViolation("source: ai | operator")
-                _set_sourced(c, incident_id, field, value, source, author)
-            else:
-                c.execute(f"UPDATE incidents SET {field}=? WHERE id=?", (value, incident_id))
-            res = {"applied": True, "suggestion": False}
+            res = _apply_plain(c, incident_id, field, value, source, author)
         elif field.startswith("labels."):
             res = _apply_label(c, incident_id, field.split(".", 1)[1], value, None, source)
         else:
@@ -364,14 +382,7 @@ def evaluate_incident(incident_id, summary=None, fields=None, labels=None, resul
         for k, v in (fields or {}).items():           # address, victims z LLM czyszczącego
             if k not in ("address", "victims"):
                 raise RuleViolation("fields: address | victims")
-            if k == "victims" and v is not None and v not in VICTIMS:
-                raise RuleViolation("victims: 0 | 1 | 2-5 | 6+")
-            cur = _row(c, f"SELECT {k}, fields FROM incidents WHERE id=?", (incident_id,))
-            cur_source = (_j(cur["fields"], {}).get(k) or {}).get("source")
-            if cur[k] in (None, "") or (cur[k] != v and cur_source == "ai"):
-                _set_sourced(c, incident_id, k, v, "ai", actor)        # AI poprawia własne wcześniejsze dane
-            elif cur[k] != v:                                           # ustawił człowiek (lub źródło nieznane): tylko sugestia
-                _add_suggestion(c, incident_id, k, v, f"LLM wyciągnął {k}={v}; w zgłoszeniu jest {cur[k]}")
+            applied[k] = _apply_plain(c, incident_id, k, v, "ai", actor)
         for axis, lab in (labels or {}).items():
             applied[f"labels.{axis}"] = _apply_label(c, incident_id, axis, lab["value"], lab.get("confidence"), "ai")
             if axis == "event_type":
@@ -381,7 +392,7 @@ def evaluate_incident(incident_id, summary=None, fields=None, labels=None, resul
                 if result.get(f) is not None:
                     applied[f] = _apply_field(c, incident_id, f, result[f], "ai", actor)
             if result.get("volunteers_needed") is not None:
-                c.execute("UPDATE incidents SET volunteers_needed=? WHERE id=?", (result["volunteers_needed"], incident_id))
+                applied["volunteers_needed"] = _apply_plain(c, incident_id, "volunteers_needed", result["volunteers_needed"], "ai", actor)
             ev = {"reasons": result.get("reasons", []), "gap": result.get("gap"),
                   "skills_required": result.get("skills_required", [])}
             c.execute("UPDATE incidents SET evaluation=? WHERE id=?", (_dump(ev), incident_id))

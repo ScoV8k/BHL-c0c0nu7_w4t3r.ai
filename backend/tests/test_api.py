@@ -121,3 +121,13 @@ def test_expire_loop_survives_errors(seeded_db, monkeypatch):
         while len(calls) < 3 and time.time() < deadline:
             time.sleep(0.05)
     assert len(calls) >= 3
+
+
+def test_http_patch_ai_cannot_overwrite_operator_address(client):
+    iid = client.get("/incidents").json()[0]["id"]
+    v = lambda: client.get(f"/incidents/{iid}").json()["version"]
+    assert client.patch(f"/incidents/{iid}", json=PATCH("address", "Okopowa 3", "operator", v())).status_code == 200
+    r = client.patch(f"/incidents/{iid}", json=PATCH("address", "Okopowa 33", "ai", v(), "agent")).json()
+    assert r["applied"] is False and r["suggestion"] is True
+    inc = client.get(f"/incidents/{iid}").json()
+    assert inc["address"] == "Okopowa 3" and inc["suggestions"][-1]["value"] == "Okopowa 33"

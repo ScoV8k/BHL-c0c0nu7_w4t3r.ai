@@ -510,3 +510,60 @@ def test_label_confidence_boundary(empty_db, conf, review):
     iid = repo.create_incident()
     repo.evaluate_incident(iid, None, None, {"life_danger": {"value": True, "confidence": conf}})
     assert repo.get_incident(iid)["labels"]["life_danger"]["review"] is review
+
+
+# ---- R2: PATCH ze źródłem ai nie nadpisuje zwykłych pól operatora
+def _v(iid):
+    return repo.get_incident(iid)["version"]
+
+
+def test_patch_ai_does_not_overwrite_operator_address(empty_db):
+    iid = repo.create_incident()
+    repo.update_field(iid, "address", "Długa 21", "operator", _v(iid), "operator:ala")
+    res = repo.update_field(iid, "address", "Długa 12", "ai", _v(iid), "agent")
+    inc = repo.get_incident(iid)
+    assert res["applied"] is False and res["suggestion"] is True
+    assert inc["address"] == "Długa 21" and inc["suggestions"][0]["field"] == "address"
+
+
+@pytest.mark.parametrize("field,op_value,ai_value", [("address", "A 1", "B 2"), ("victims", "1", "2-5"), ("lat", 52.1, 52.2),
+                                                     ("lon", 21.1, 21.2), ("short", "ręczny tytuł", "tytuł AI"),
+                                                     ("volunteers_needed", 3, 1)])
+def test_every_plain_field_is_protected_from_ai_patch(empty_db, field, op_value, ai_value):
+    iid = repo.create_incident()
+    repo.update_field(iid, field, op_value, "operator", _v(iid), "operator:ala")
+    assert repo.update_field(iid, field, ai_value, "ai", _v(iid), "agent")["suggestion"] is True
+    assert repo.get_incident(iid)[field] == op_value
+    repo.update_field(iid, field, ai_value, "operator", _v(iid), "operator:ala")      # operator może zmienić
+    assert repo.get_incident(iid)[field] == ai_value
+
+
+def test_ai_patch_may_fill_empty_and_correct_own_value(empty_db):
+    iid = repo.create_incident()
+    assert repo.update_field(iid, "address", "A 1", "ai", _v(iid), "agent")["applied"] is True
+    assert repo.update_field(iid, "address", "A 2", "ai", _v(iid), "agent")["applied"] is True
+    assert repo.get_incident(iid)["address"] == "A 2"
+    assert repo.get_incident(iid)["suggestions"] == []
+
+
+def test_ai_patch_cannot_overwrite_value_of_unknown_source(empty_db):
+    iid = repo.create_incident(address="Solec 18", short="Odcięci")                  # wpisane przy tworzeniu
+    assert repo.update_field(iid, "address", "Solec 81", "ai", _v(iid), "agent")["suggestion"] is True
+    assert repo.get_incident(iid)["address"] == "Solec 18"
+
+
+def test_engine_result_does_not_override_operator_volunteers_needed(empty_db):
+    iid = repo.create_incident()
+    repo.update_field(iid, "volunteers_needed", 4, "operator", _v(iid), "operator:ala")
+    repo.evaluate_incident(iid, None, None, None, dict(priority="P3", scenario=1, volunteers_needed=1))
+    inc = repo.get_incident(iid)
+    assert inc["volunteers_needed"] == 4 and any(s["field"] == "volunteers_needed" for s in inc["suggestions"])
+
+
+def test_plain_field_validation(empty_db):
+    iid = repo.create_incident()
+    for field, bad in (("volunteers_needed", -1), ("volunteers_needed", "3"), ("lat", 95), ("lon", "x"), ("victims", "dużo")):
+        with pytest.raises(repo.RuleViolation):
+            repo.update_field(iid, field, bad, "operator", _v(iid), "operator:ala")
+    with pytest.raises(repo.RuleViolation):
+        repo.update_field(iid, "address", "A 1", "ktos", _v(iid), "x")
