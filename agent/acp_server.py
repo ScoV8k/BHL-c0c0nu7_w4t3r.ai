@@ -161,7 +161,7 @@ class AcpServer:
                 "agentCapabilities": {"loadSession": False,
                                       "promptCapabilities": {"image": False, "audio": False, "embeddedContext": False}},
                 "authMethods": [],
-                "agentInfo": {"name": "dyspozytor-112", "title": "Dyspozytor 112", "version": "0.1.0"}}
+                "agentInfo": {"name": "emergency-dispatcher-112", "title": "Dispatcher 112", "version": "0.1.0"}}
 
     def on_session_new(self, params: dict) -> dict:
         sid = f"sess_{uuid.uuid4().hex[:12]}"
