@@ -147,6 +147,8 @@ export default function App() {
   // Wolontariusze i kanał SMS: wpisywane ręcznie albo ze skryptu (plan B), te same reguły.
   // "new" = panel nowego numeru (jeszcze bez profilu).
   const [selectedVolunteerId, setSelectedVolunteerId] = React.useState<number | "new" | null>(null)
+  // Rejestracja zaczęta w panelu "Nowy numer": po START zostaje ten sam widok telefonu (bez numeru i statusu w nagłówku).
+  const [smsFlowId, setSmsFlowId] = React.useState<number | null>(null)
   const vol = useVolunteers({ incidentsRef, updateIncident, log })
 
   // Zmiana z panelu operatora: zapis + dziennik; zamknięcie lub anulowanie zwalnia jednostki.
@@ -384,7 +386,10 @@ export default function App() {
                       ? { id: v.id, replies: [] }
                       : { id: null, replies: ["Numer niezarejestrowany: SMS niczego nie zmienia (wyślij START)."] }
                   }}
-                  onRegistered={setSelectedVolunteerId}
+                  onRegistered={(id) => {
+                    setSmsFlowId(id)
+                    setSelectedVolunteerId(id)
+                  }}
                   onClose={() => setSelectedVolunteerId(null)}
                 />
               </aside>
@@ -394,7 +399,7 @@ export default function App() {
                 <VolunteerPanel
                   key={selectedVolunteer.id}
                   v={selectedVolunteer}
-                  task={tasks.get(selectedVolunteer.name)}
+                  title={smsFlowId === selectedVolunteer.id ? "Nowy numer" : undefined}
                   onSend={(text) =>
                     live
                       ? void actions.sms(selectedVolunteer.phone, text).then(() => refresh()).catch((e) => setNotice(`SMS: ${e.message}`))

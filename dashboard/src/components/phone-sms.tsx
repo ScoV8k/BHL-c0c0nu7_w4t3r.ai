@@ -117,7 +117,7 @@ export function PhoneSms({
 
         {/* szybkie odpowiedzi i pole tekstowe */}
         {quick.length > 0 && (
-          <div className="flex shrink-0 gap-1.5 overflow-x-auto px-3 pb-1.5">
+          <div className="flex shrink-0 gap-1.5 overflow-x-auto px-3 pb-1.5 [scrollbar-width:none]">
             {quick.map((q) => (
               <button
                 key={q}
