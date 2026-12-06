@@ -42,6 +42,7 @@ class WhisperTranscriber:
     def __init__(self, model: str = "small", device: str = "cpu"):
         self.model_name, self.device = model, device
         self._model = None
+        self.error: Optional[str] = None      # model się nie załadował (np. brak faster-whisper)
         self._lock = threading.Lock()
 
     @property
@@ -51,10 +52,16 @@ class WhisperTranscriber:
     def warmup(self):
         with self._lock:
             if self._model is None:
-                from faster_whisper import WhisperModel     # ciężki import dopiero tutaj
-                t = time.perf_counter()
-                self._model = WhisperModel(self.model_name, device=self.device, compute_type="int8")
-                log.info("model %s gotowy w %.1f s", self.model_name, time.perf_counter() - t)
+                try:
+                    from faster_whisper import WhisperModel     # ciężki import dopiero tutaj
+                    t = time.perf_counter()
+                    self._model = WhisperModel(self.model_name, device=self.device, compute_type="int8")
+                    self.error = None
+                    log.info("model %s gotowy w %.1f s", self.model_name, time.perf_counter() - t)
+                except Exception as e:                       # noqa: BLE001 - zgłaszamy w /health, nie wywracamy serwera
+                    self.error = f"{type(e).__name__}: {e}"
+                    log.error("Whisper nie wstał: %s", self.error)
+                    raise
 
     def __call__(self, pcm: bytes) -> str:
         import numpy as np
@@ -77,8 +84,9 @@ def create_app(transcribe: Callable[[bytes], str], api: httpx.Client) -> FastAPI
 
     @app.get("/health")
     def health():
-        return {"ok": True, "model": getattr(transcribe, "model_name", "test"),
-                "ready": getattr(transcribe, "ready", True)}
+        error = getattr(transcribe, "error", None)
+        return {"ok": error is None, "model": getattr(transcribe, "model_name", "test"),
+                "ready": getattr(transcribe, "ready", True), "error": error}
 
     @app.post("/chunk")
     async def chunk(request: Request, incident_id: Optional[int] = None):
@@ -113,7 +121,12 @@ def main():
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(asctime)s %(name)s %(message)s")
     import uvicorn
     transcriber = WhisperTranscriber(a.model, a.device)
-    threading.Thread(target=transcriber.warmup, daemon=True).start()   # model ładuje się, zanim padnie pierwsze słowo
+    def warm():                                   # model ładuje się, zanim padnie pierwsze słowo
+        try:
+            transcriber.warmup()
+        except Exception:                         # noqa: BLE001 - błąd jest już w transcriber.error i w logu
+            pass
+    threading.Thread(target=warm, daemon=True).start()
     api = httpx.Client(base_url=a.api.rstrip("/"), headers=auth_headers(), timeout=30)
     uvicorn.run(create_app(transcriber, api), host="127.0.0.1", port=a.port, log_level="warning")
 

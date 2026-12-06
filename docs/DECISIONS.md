@@ -157,7 +157,6 @@
 - Etykiety i streszczenie liczy `ai.worker` (Ollama + basal-omni) w pauzach rozmowy, reguły i powiadomienia backend.
   Dashboard pokazuje zgłoszenie jako „czeka na ocenę AI”, dopóki worker go nie oceni.
 - Tekst wpisany ręcznie i „Symuluj rozmowę” zostają jako zapas, gdy nie ma mikrofonu albo modeli.
-- Uruchomienie na laptopie do pokazu (każde w osobnym terminalu, z katalogu projektu):
-  `python -m uvicorn backend.app.main:app --port 8000`, `python -m whisper.live_server`,
-  `python -m ai.worker --api http://localhost:8000 --basal`, `cd dashboard && npm run dev`, potem http://localhost:5173.
-  Mikrofon działa tylko na `localhost` (albo https).
+- Uruchomienie na pokaz: `python start_demo.py --reset` (backend :8000, Whisper :8001, basal-serve :8002, worker,
+  dashboard :5173; Ctrl+C zatrzymuje wszystko). Basal na 8002, bo basal-serve i backend domyślnie chcą 8000; worker
+  dostaje `BASAL_URL`. Skrypt wypisuje stan każdej części z przyczyną błędu. Mikrofon działa tylko pod `localhost`.

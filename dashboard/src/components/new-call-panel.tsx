@@ -1,7 +1,7 @@
 import * as React from "react"
 import { MicIcon, PhoneIncomingIcon, SendIcon, XIcon } from "lucide-react"
 
-import type { MicState } from "@/audio/use-mic-call"
+import type { MicState, WhisperHealth } from "@/audio/use-mic-call"
 import { LiveDot } from "@/components/live-dot"
 import { MicBar, type MicControls } from "@/components/mic-bar"
 import { Button } from "@/components/ui/button"
@@ -22,7 +22,7 @@ export function NewCallPanel({
   mic: MicControls
   micState: MicState
   onRecord: () => void
-  whisper: { ok: boolean; ready: boolean } | null
+  whisper: WhisperHealth | null
 }) {
   const [text, setText] = React.useState("")
   const recording = micState !== "idle"
@@ -61,7 +61,7 @@ export function NewCallPanel({
               className="h-12 text-base"
               onClick={onRecord}
               disabled={!micOk}
-              title={micOk ? undefined : "Serwer Whisper nie działa: python -m whisper.live_server"}
+              title={micOk ? undefined : whisper?.error ? `Whisper nie wstał: ${whisper.error}` : "Serwer Whisper nie działa: python start_demo.py"}
             >
               <MicIcon /> {whisper == null ? "Łączenie…" : micOk ? "Odbierz i nagrywaj" : "Mikrofon niedostępny"}
             </Button>

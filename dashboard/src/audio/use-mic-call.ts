@@ -13,16 +13,17 @@ const TAP = `class Tap extends AudioWorkletProcessor {
 registerProcessor("tap", Tap)`
 
 export type MicState = "idle" | "starting" | "recording"
+export type WhisperHealth = { ok: boolean; ready: boolean; error?: string }
 
 export function useWhisperHealth(enabled: boolean) {
-  const [health, setHealth] = React.useState<{ ok: boolean; ready: boolean } | null>(null)
+  const [health, setHealth] = React.useState<WhisperHealth | null>(null)
   React.useEffect(() => {
     if (!enabled) return
     let alive = true
     const check = () =>
       fetch(`${WHISPER}/health`)
         .then((r) => (r.ok ? r.json() : Promise.reject()))
-        .then((h) => alive && setHealth({ ok: true, ready: !!h.ready }))
+        .then((h) => alive && setHealth({ ok: !!h.ok, ready: !!h.ready, error: h.error ?? undefined }))
         .catch(() => alive && setHealth({ ok: false, ready: false }))
     check()
     const t = window.setInterval(check, 3000)
