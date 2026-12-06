@@ -16,16 +16,19 @@ import yaml
 from datetime import datetime, timedelta, timezone
 from . import db
 
-KINDS = ["medyczne", "wypadek", "pozar", "zaginiecie", "skutki_zywiolu", "pomoc_codzienna", "inne"]
+KINDS = ["medical", "accident", "fire", "missing_person", "aftermath_of_natural_disaster", "daily_help", "other"]
 PRIORITIES = ["P1", "P2", "P3", "P4"]
 VICTIMS = ("0", "1", "2-5", "6+")           # "0" = brak poszkodowanych; NULL = nie wiadomo
 SCENARIOS_WITH_VOLUNTEERS = {1, 2, 3}      # 4 = tylko służby
 VOLUNTEER_ONLY_SCENARIOS = {1, 3}          # zamyka je KONIEC od wolontariusza
-SKILLS = ["pierwsza_pomoc", "samochod", "poszukiwania", "sprzatanie", "opieka", "noszenie", "transport"]
+SKILLS = ["first_aid", "car", "search", "cleanup", "care", "carrying", "transport"]
 EDITABLE_FIELDS = {"priority", "kind", "scenario", "units_needed"}    # z {value, source, at, author}
 PLAIN_FIELDS = {"address", "lat", "lon", "short", "victims", "volunteers_needed"}
-LABEL_AXES = ["rodzaj_zdarzenia", "zagrozenie_zycia", "czas_krytyczny", "poszkodowani",
-              "bezpieczne_dla_wolontariusza", "potrzebne_rece"]
+LABEL_AXES = ["event_type", "life_danger", "critical_time", "injured_people",
+              "safe_for_volunteers", "hands_demand"]
+# dozwolone wartości osi (słownictwo jak w basal/classify.py; tak/nie to bool). Nieznana wartość = 422, nie cicha śmieć.
+LABEL_VALUES = {"event_type": KINDS, "injured_people": list(VICTIMS), "hands_demand": ["low", "high"],
+                "life_danger": [True, False], "critical_time": [True, False], "safe_for_volunteers": [True, False]}
 REVIEW_BELOW = 0.6        # pewność etykiety poniżej progu => znacznik 'do sprawdzenia'
 ANSWER_TTL_MIN = 3        # brak odpowiedzi wolontariusza => kolejny kandydat
 EXTRA_CANDIDATES = 0      # dokumentacja: o 1-2 osoby więcej niż trzeba; wstrzymane (commit 686a4b5)
@@ -277,6 +280,9 @@ def _apply_field(c, incident_id, field, value, source, author):
 def _apply_label(c, incident_id, axis, value, confidence, source):
     if axis not in LABEL_AXES:
         raise RuleViolation(f"oś etykiety: {LABEL_AXES}")
+    allowed = LABEL_VALUES.get(axis)
+    if allowed is not None and not any(value is a or (type(value) is type(a) and value == a) for a in allowed):
+        raise RuleViolation(f"{axis}: dozwolone wartości {allowed}, dostałem {value!r}")
     _begin(c)
     labels = _j(_raw_incident(c, incident_id)["labels"], {})
     cur = labels.get(axis)
@@ -368,7 +374,7 @@ def evaluate_incident(incident_id, summary=None, fields=None, labels=None, resul
                 _add_suggestion(c, incident_id, k, v, f"LLM wyciągnął {k}={v}; w zgłoszeniu jest {cur[k]}")
         for axis, lab in (labels or {}).items():
             applied[f"labels.{axis}"] = _apply_label(c, incident_id, axis, lab["value"], lab.get("confidence"), "ai")
-            if axis == "rodzaj_zdarzenia":
+            if axis == "event_type":
                 applied["kind"] = _apply_field(c, incident_id, "kind", lab["value"], "ai", actor)
         if result:
             for f in ("priority", "scenario", "units_needed"):
@@ -659,10 +665,10 @@ def _kind(inc):
 def _task_sms(inc):
     """SMS z zadaniem. Ostrzeżenie zależy od rodzaju zdarzenia (config/sms_warnings.yaml), domyślnie brak."""
     cfg, kind = _sms_config(), _kind(inc)
-    title = inc["short"] or inc["summary"] or cfg["nazwy_rodzajow"].get(kind) or "pomoc"
+    title = inc["short"] or inc["summary"] or cfg["kind_names"].get(kind) or "pomoc"
     where = inc["address"] or "okolica zgłoszenia"
     text = f"Zadanie: {title}. Miejsce: {where}. Odpisz TAK (przyjmuję) lub NIE."
-    warning = (cfg.get("ostrzezenia") or {}).get(kind)
+    warning = (cfg.get("warnings") or {}).get(kind)
     return f"{text} {warning}" if warning else text
 
 

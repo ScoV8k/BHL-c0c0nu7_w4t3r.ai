@@ -22,7 +22,7 @@ def test_two_writers_same_version_exactly_one_wins(empty_db):
     iid = repo.create_incident()
     v = repo.get_incident(iid)["version"]
     out = _race(lambda: repo.update_field(iid, "priority", "P2", "operator", v, "ala"),
-                lambda: repo.update_field(iid, "kind", "medyczne", "operator", v, "ola"))
+                lambda: repo.update_field(iid, "kind", "medical", "operator", v, "ola"))
     wins = [r for r in out.values() if isinstance(r, dict)]
     losses = [r for r in out.values() if isinstance(r, repo.Conflict)]
     assert len(wins) == 1 and len(losses) == 1, out
@@ -48,7 +48,7 @@ def test_many_writers_one_version_one_winner(empty_db):
 
 def test_sequential_edits_with_fresh_versions_keep_all_fields(empty_db):
     iid = repo.create_incident()
-    for i, (f, val) in enumerate([("priority", "P2"), ("kind", "pozar"), ("scenario", 4)]):
+    for i, (f, val) in enumerate([("priority", "P2"), ("kind", "fire"), ("scenario", 4)]):
         repo.update_field(iid, f, val, "operator", i + 1, "ala")
     assert set(repo.get_incident(iid)["fields"]) == {"priority", "kind", "scenario"}
 
@@ -56,7 +56,7 @@ def test_sequential_edits_with_fresh_versions_keep_all_fields(empty_db):
 def test_concurrent_evaluate_and_patch_do_not_lose_suggestions_or_fields(empty_db):
     iid = repo.create_incident()
     repo.update_field(iid, "priority", "P1", "operator", 1, "ala")
-    labels = {"rodzaj_zdarzenia": {"value": "medyczne", "confidence": 0.9}}
+    labels = {"event_type": {"value": "medical", "confidence": 0.9}}
     out = _race(lambda: repo.evaluate_incident(iid, "x", None, labels, dict(priority="P3", scenario=4)),
                 lambda: repo.update_field(iid, "units_needed", 2, "operator", 2, "ola"))
     inc = repo.get_incident(iid)

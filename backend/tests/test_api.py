@@ -24,7 +24,7 @@ def test_pipeline_flow_ingest_to_evaluate_to_patch(client):
     client.post("/ingest/transcript", json={"text": "Okopowa 3.", "incident_id": iid})
     assert client.get(f"/incidents/{iid}/llm_input").json()["transcript"] == "Woda w piwnicy. Okopowa 3."
     ev = {"summary": "Woda w piwnicy.", "fields": {"address": "Okopowa 3", "victims": "1"},
-          "labels": {"rodzaj_zdarzenia": {"value": "skutki_zywiolu", "confidence": 0.9}},
+          "labels": {"event_type": {"value": "aftermath_of_natural_disaster", "confidence": 0.9}},
           "result": {"priority": "P3", "scenario": 1, "volunteers_needed": 1, "skills_required": [], "reasons": ["x"]}}
     assert client.post(f"/incidents/{iid}/evaluate", json=ev).status_code == 200
     inc = client.get(f"/incidents/{iid}").json()

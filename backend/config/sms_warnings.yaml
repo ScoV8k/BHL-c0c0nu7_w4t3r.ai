@@ -1,16 +1,16 @@
 # Treść SMS-a z zadaniem dla wolontariusza zależy od rodzaju zdarzenia. Edytowalne bez dotykania kodu.
-# ostrzezenia: klucz = rodzaj zdarzenia, wartość = tekst dopisany na końcu SMS-a; brak klucza = brak ostrzeżenia.
-ostrzezenia:
-  skutki_zywiolu: "Nie wchodź do wody powyżej kolan."
-  medyczne: "Do przyjazdu służb zostań przy poszkodowanym, wezwij pomoc, jeśli sytuacja się zmieni."
-  zaginiecie: "Nie szukaj sam i nie wchodź w niebezpieczne miejsca. Trzymaj się ustaleń z grupą."
+# warnings: klucz = rodzaj zdarzenia, wartość = tekst dopisany na końcu SMS-a; brak klucza = brak ostrzeżenia.
+warnings:
+  aftermath_of_natural_disaster: "Nie wchodź do wody powyżej kolan."
+  medical: "Do przyjazdu służb zostań przy poszkodowanym, wezwij pomoc, jeśli sytuacja się zmieni."
+  missing_person: "Nie szukaj sam i nie wchodź w niebezpieczne miejsca. Trzymaj się ustaleń z grupą."
 
-# nazwy rodzajów po polsku: ostatnia deska ratunku jako tytuł zadania (gdy brak short i summary)
-nazwy_rodzajow:
-  medyczne: "pomoc medyczna"
-  wypadek: "pomoc po wypadku"
-  pozar: "pomoc przy pożarze"
-  zaginiecie: "poszukiwania zaginionej osoby"
-  skutki_zywiolu: "usuwanie skutków żywiołu"
-  pomoc_codzienna: "pomoc codzienna"
-  inne: "pomoc"
+# kind_names: nazwy rodzajów po polsku: ostatnia deska ratunku jako tytuł zadania (gdy brak short i summary)
+kind_names:
+  medical: "pomoc medyczna"
+  accident: "pomoc po wypadku"
+  fire: "pomoc przy pożarze"
+  missing_person: "poszukiwania zaginionej osoby"
+  aftermath_of_natural_disaster: "usuwanie skutków żywiołu"
+  daily_help: "pomoc codzienna"
+  other: "pomoc"
