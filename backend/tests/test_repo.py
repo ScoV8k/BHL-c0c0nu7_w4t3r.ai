@@ -502,3 +502,11 @@ def test_find_volunteers_survives_zero_distance_in_db(empty_db):
     found = repo.find_volunteers(LAT, LON)                                          # nie rzuca ZeroDivisionError
     assert [f["id"] for f in found] == [v] and found[0]["distance_km"] == 0           # zasięg 0 traktowany jak 0,1 km
     assert repo.find_volunteers(LAT + 0.01, LON) == []                                # ~1,1 km: poza zasięgiem
+
+
+# ---- granica pewności etykiety
+@pytest.mark.parametrize("conf,review", [(0.59, True), (0.6, False), (0.0, True), (1.0, False)])
+def test_label_confidence_boundary(empty_db, conf, review):
+    iid = repo.create_incident()
+    repo.evaluate_incident(iid, None, None, {"zagrozenie_zycia": {"value": True, "confidence": conf}})
+    assert repo.get_incident(iid)["labels"]["zagrozenie_zycia"]["review"] is review

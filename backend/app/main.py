@@ -2,7 +2,7 @@
 Start: uvicorn backend.app.main:app --reload     (dokumentacja interaktywna: /docs)
 Cała logika i reguły są w repo.py; tu tylko walidacja wejścia i mapowanie błędów na HTTP:
   NotFound -> 404, RuleViolation -> 422, ApprovalRequired -> 403, Conflict (wersja) -> 409."""
-import asyncio, json, sys
+import asyncio, contextlib, json, os, sys
 from typing import Any, Optional
 from fastapi import Depends, FastAPI, WebSocket, WebSocketDisconnect, Request
 from fastapi.responses import JSONResponse
@@ -67,7 +67,37 @@ class AuditedRoute(APIRoute):
         return handler
 
 
-app = FastAPI(title="c0c0nu7_w4t3r.ai")
+def expire_loop_enabled():
+    return os.environ.get("BHL_EXPIRE_LOOP", "1").lower() not in ("0", "false", "no", "off")
+
+
+async def _expire_loop(interval):
+    """Co `interval` s wygasza przydziały bez odpowiedzi (3 min), czyli przechodzi do kolejnego kandydata.
+    Błąd jednego obiegu nie zabija pętli."""
+    while True:
+        await asyncio.sleep(interval)
+        try:
+            await asyncio.to_thread(repo.expire_unanswered)
+        except Exception as e:                                  # noqa: BLE001
+            print(f"expire_unanswered: {e!r}", file=sys.stderr)
+
+
+@contextlib.asynccontextmanager
+async def lifespan(app: FastAPI):
+    task = None
+    if expire_loop_enabled():                                   # BHL_EXPIRE_LOOP=0 wyłącza (testy); BHL_EXPIRE_INTERVAL w s
+        task = asyncio.create_task(_expire_loop(float(os.environ.get("BHL_EXPIRE_INTERVAL", "30"))))
+    app.state.expire_task = task
+    try:
+        yield
+    finally:
+        if task:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+
+
+app = FastAPI(title="c0c0nu7_w4t3r.ai", lifespan=lifespan)
 app.router.route_class = AuditedRoute
 db.init()
 

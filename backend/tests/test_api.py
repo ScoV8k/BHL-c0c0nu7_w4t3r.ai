@@ -72,3 +72,52 @@ def test_websocket_streams_new_audit_rows(client):
     with client.websocket_connect("/ws") as ws:
         client.post("/audit", json={"actor": "agent", "action": "ping_ws"})
         assert ws.receive_json()["action"] == "ping_ws"
+
+
+# ---- pętla wygaszania braku odpowiedzi
+def test_expire_loop_is_off_in_tests_by_default(client):
+    from backend.app.main import app
+    with client:                                   # uruchamia lifespan
+        assert app.state.expire_task is None
+
+
+def test_expire_loop_runs_and_stops_with_app(seeded_db, monkeypatch):
+    import time
+    from fastapi.testclient import TestClient
+    from backend.app import repo
+    from backend.app.main import app
+    calls = []
+    monkeypatch.setenv("BHL_EXPIRE_LOOP", "1")
+    monkeypatch.setenv("BHL_EXPIRE_INTERVAL", "0.05")
+    monkeypatch.setattr(repo, "expire_unanswered", lambda: calls.append(1) or [])
+    with TestClient(app) as c:
+        task = app.state.expire_task
+        assert task is not None and not task.done()
+        deadline = time.time() + 3
+        while len(calls) < 2 and time.time() < deadline:
+            time.sleep(0.05)
+        assert len(calls) >= 2                     # działa cyklicznie
+        assert c.get("/resources").status_code == 200
+    assert task.done() and task.cancelled()         # zatrzymana razem z aplikacją
+    n = len(calls); time.sleep(0.2)
+    assert len(calls) == n
+
+
+def test_expire_loop_survives_errors(seeded_db, monkeypatch):
+    import time
+    from fastapi.testclient import TestClient
+    from backend.app import repo
+    from backend.app.main import app
+    calls = []
+
+    def boom():
+        calls.append(1)
+        raise RuntimeError("x")
+    monkeypatch.setenv("BHL_EXPIRE_LOOP", "1")
+    monkeypatch.setenv("BHL_EXPIRE_INTERVAL", "0.05")
+    monkeypatch.setattr(repo, "expire_unanswered", boom)
+    with TestClient(app):
+        deadline = time.time() + 3
+        while len(calls) < 3 and time.time() < deadline:
+            time.sleep(0.05)
+    assert len(calls) >= 3
