@@ -31,12 +31,12 @@ const UNIT_STATS: Partial<Record<UnitStatus, string>> = {
   na_miejscu: "Na miejscu",
 }
 
-// Jeden wygląd dla wszystkich liczników: opis i liczba.
+// Jeden wygląd dla wszystkich liczników: kafelek z opisem i liczbą.
 function Stat({ label, value }: { label: string; value: number }) {
   return (
-    <div className="flex flex-col leading-tight">
-      <span className="text-[11px] text-muted-foreground">{label}</span>
-      <span className="text-base font-semibold tabular-nums">{value}</span>
+    <div className="flex flex-col gap-0.5 rounded-lg border bg-card px-3 py-2 leading-tight">
+      <span className="truncate text-[11px] text-muted-foreground">{label}</span>
+      <span className="text-lg font-semibold tabular-nums">{value}</span>
     </div>
   )
 }
@@ -45,7 +45,7 @@ function StatRow({ title, children }: { title: string; children: React.ReactNode
   return (
     <div className="flex flex-col gap-1.5">
       <h3 className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{title}</h3>
-      <div className="grid grid-cols-3 gap-3">{children}</div>
+      <div className="grid grid-cols-3 gap-2">{children}</div>
     </div>
   )
 }

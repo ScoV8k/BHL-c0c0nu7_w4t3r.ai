@@ -4,7 +4,7 @@ import { IncidentDetails, type IncidentPatch } from "@/components/incident-detai
 import { PriorityBadge } from "@/components/priority-badge"
 import { Badge } from "@/components/ui/badge"
 import { Separator } from "@/components/ui/separator"
-import { PRIORITY_STYLE, SCENARIO_LABEL, STATUS_LABEL, type Incident } from "@/data/incidents"
+import { SCENARIO_LABEL, STATUS_LABEL, type Incident } from "@/data/incidents"
 import { cn } from "@/lib/utils"
 
 export type { IncidentPatch }
@@ -33,23 +33,15 @@ export function IncidentCard({
   cardRef?: (el: HTMLElement | null) => void
   className?: string // układ w liście (np. szerokość w widoku bez mapy)
 }) {
-  const style = PRIORITY_STYLE[incident.priority.value]
-
   return (
     <article
       ref={cardRef}
       className={cn(
-        "relative shrink-0 overflow-hidden rounded-lg border bg-card transition-shadow",
+        "shrink-0 overflow-hidden rounded-lg border bg-card transition-shadow",
         expanded ? "shadow-lg ring-1 ring-foreground/10" : "hover:shadow-md",
         className,
       )}
     >
-      {/* Pasek priorytetu: osobny element, prosty i przycięty przez zaokrąglenie karty */}
-      <span
-        aria-hidden="true"
-        className="absolute inset-y-0 left-0 w-1"
-        style={{ backgroundColor: style.color }}
-      />
       <button
         type="button"
         onClick={onToggle}
