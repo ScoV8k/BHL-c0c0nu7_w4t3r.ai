@@ -1,0 +1,68 @@
+# Osie etykiet: jedno źródło prawdy dla basal-omni (A), API (repo.LABEL_AXES) i silnika reguł.
+# typ: choice = jedna z wartości, noul = tak/nie (z prawdopodobieństwem).
+# gorsza: wartość uznawana za "gorszą" - gdy pewność etykiety < 0,6, silnik liczy zachowawczo,
+#         jakby etykieta miała tę wartość (priorytet wyższy, wolontariusz nie jedzie "na ślepo").
+# Kolejność osi = kolejność w prompcie klasyfikatora.
+
+osie:
+  # ---- osie z dokumentacji architektury
+  rodzaj_zdarzenia:
+    typ: choice
+    wartosci: [medyczne, wypadek, pozar, zaginiecie, skutki_zywiolu, pomoc_codzienna, inne]
+    opis: Główna kategoria zdarzenia.
+  zagrozenie_zycia:
+    typ: noul
+    gorsza: tak
+    opis: Czy ktoś może zginąć bez szybkiej pomocy.
+  czas_krytyczny:
+    typ: noul
+    gorsza: tak
+    opis: Czy liczą się minuty (okno krytyczne).
+  poszkodowani:
+    typ: choice
+    wartosci: ["0", "1", "2-5", "6+"]
+    opis: Liczba poszkodowanych (LLM czyszczący lub basal-omni).
+  bezpieczne_dla_wolontariusza:
+    typ: noul
+    gorsza: nie
+    opis: Czy wolontariusz bez przeszkolenia może bezpiecznie dojechać i pomóc.
+  potrzebne_rece:
+    typ: choice
+    wartosci: [mało, dużo]
+    opis: Czy trzeba wielu osób (scenariusz 3).
+
+  # ---- nowe osie (pod scenariusze powodziowe i luki w pomocy)
+  kategoria_krytyczna:
+    typ: choice
+    wartosci: [brak, zatrzymanie_krazenia, zawal_zaslabniecie, uraz_bez_krwotoku, utoniecie]
+    gorsza: zatrzymanie_krazenia
+    opis: Rodzaj stanu, od którego zależy okno krytyczne (okna w rules.yaml).
+  uwiezieni:
+    typ: noul
+    gorsza: tak
+    opis: Ktoś jest odcięty lub nie może sam wyjść (zalana klatka, zablokowany pojazd, zawalony dom).
+  zagrozenie_narasta:
+    typ: noul
+    gorsza: tak
+    opis: Sytuacja pogarsza się w czasie (woda przybywa, ogień się rozprzestrzenia).
+  osoby_wrazliwe:
+    typ: choice
+    wartosci: [brak, dziecko, senior, niepelnosprawnosc_lub_choroba]
+    opis: Najbardziej narażona osoba na miejscu.
+  zagrozenie_dodatkowe:
+    typ: choice
+    wartosci: [brak, prad, gaz, chemikalia, konstrukcja]
+    gorsza: prad
+    opis: Dodatkowe zagrożenie na miejscu. Blokuje wolontariuszy (zob. blokady w rules.yaml).
+  utrudniony_dojazd:
+    typ: noul
+    gorsza: tak
+    opis: Zalane lub zablokowane drogi - wydłuża ETA służb i wolontariusza.
+  adres_niepewny:
+    typ: noul
+    gorsza: tak
+    opis: Zgłaszający podał sprzeczne lub niepełne miejsce. Nie wysyłamy wolontariuszy bez potwierdzenia adresu.
+  potrzebny_sprzet:
+    typ: choice
+    wartosci: [brak, pompa, lodz, samochod, nosze]
+    opis: Sprzęt potrzebny do pomocy (mapowany na umiejętności i typ jednostki w rules.yaml).

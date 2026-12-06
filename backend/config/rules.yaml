@@ -1,0 +1,94 @@
+# Reguły biznesowe - edytowalne bez dotykania kodu. Silnik: backend/app/rules.py.
+# AI proponuje etykiety, TEN plik rozstrzyga priorytet i scenariusz, człowiek zatwierdza.
+#
+# Warunek ("jesli") to słownik {oś: wartość} albo {oś: [wartość1, wartość2]} (dowolna z listy).
+# Wszystkie osie w warunku muszą pasować (AND). Wartości boolowskie piszemy "tak"/"nie".
+# Oś z pewnością < pewnosc_minimalna jest liczona zachowawczo (wartość "gorsza" z labels.yaml)
+# i dostaje znacznik "do sprawdzenia".
+
+pewnosc_minimalna: 0.6
+
+# ---- 1. Punkty -> priorytet. Każda pasująca reguła dodaje "pkt".
+punkty:
+  - {id: zagrozenie_zycia,        jesli: {zagrozenie_zycia: tak},           pkt: 5}
+  - {id: czas_krytyczny,          jesli: {czas_krytyczny: tak},             pkt: 2}
+  - {id: poszkodowani_2_5,        jesli: {poszkodowani: "2-5"},             pkt: 1}
+  - {id: poszkodowani_6_plus,     jesli: {poszkodowani: "6+"},              pkt: 2}
+  - {id: rodzaj_medyczne,         jesli: {rodzaj_zdarzenia: medyczne},      pkt: 1}
+  # nowe osie
+  - {id: uwiezieni,               jesli: {uwiezieni: tak},                  pkt: 2}
+  - {id: zagrozenie_narasta,      jesli: {zagrozenie_narasta: tak},         pkt: 1}
+  - {id: osoba_wrazliwa_dziecko,  jesli: {osoby_wrazliwe: dziecko},         pkt: 1}
+  - {id: osoba_wrazliwa_senior,   jesli: {osoby_wrazliwe: [senior, niepelnosprawnosc_lub_choroba]}, pkt: 1}
+  - {id: zagrozenie_dodatkowe,    jesli: {zagrozenie_dodatkowe: [prad, gaz, chemikalia, konstrukcja]}, pkt: 1}
+
+progi:               # minimalna liczba punktów
+  P1: 6
+  P2: 4
+  P3: 2
+  P4: 0
+
+# ---- 2. Reguły twarde: wymuszają minimalny priorytet niezależnie od punktów.
+reguly_twarde:
+  - {id: zycie,        jesli: {zagrozenie_zycia: tak},                      priorytet_min: P1}
+  - {id: zatrzymanie,  jesli: {kategoria_krytyczna: zatrzymanie_krazenia},  priorytet_min: P1}
+  - {id: utoniecie,    jesli: {kategoria_krytyczna: utoniecie},             priorytet_min: P1}
+  - {id: odciety_narasta, jesli: {uwiezieni: tak, zagrozenie_narasta: tak}, priorytet_min: P2}
+  - {id: dziecko_uwiezione, jesli: {uwiezieni: tak, osoby_wrazliwe: dziecko}, priorytet_min: P2}
+
+# ---- 3. Blokady wolontariuszy: wymuszają scenariusz 4 (tylko służby), przebijają etykietę "bezpieczne".
+blokady_wolontariuszy:
+  - {id: zagrozenie_dodatkowe, jesli: {zagrozenie_dodatkowe: [prad, gaz, chemikalia, konstrukcja]}}
+  - {id: adres_niepewny,       jesli: {adres_niepewny: tak}}
+  - {id: pozar,                jesli: {rodzaj_zdarzenia: pozar}}
+  - {id: niebezpieczne,        jesli: {bezpieczne_dla_wolontariusza: nie}}
+
+# ---- 4. Umiejętności wolontariusza: z rodzaju zdarzenia i potrzebnego sprzętu, nigdy od modelu.
+umiejetnosci_wg_rodzaju:
+  medyczne: [pierwsza_pomoc]
+  zaginiecie: [poszukiwania]
+  skutki_zywiolu: [sprzatanie, noszenie]
+  pomoc_codzienna: [opieka, transport]
+umiejetnosci_wg_sprzetu:
+  samochod: [samochod]
+  nosze: [noszenie]
+  pompa: [sprzatanie]
+  lodz: []             # brak wolontariuszy z łodzią: sprzęt wymaga służb (patrz sprzet_tylko_sluzby)
+sprzet_tylko_sluzby: [lodz]
+
+# ---- 5. Scenariusze (warunki wejścia; scenariusz 4 = wszystko pozostałe).
+scenariusze:
+  tylko_wolontariusze:         # 1
+    rodzaje: [pomoc_codzienna, skutki_zywiolu]
+    wymaga: {zagrozenie_zycia: nie, bezpieczne_dla_wolontariusza: tak, potrzebne_rece: mało}
+    wolontariusze: 2
+  most_do_sluzb:               # 2: warunki luki liczy kod (ETA, okno), tu tylko etykiety
+    wymaga: {czas_krytyczny: tak, bezpieczne_dla_wolontariusza: tak}
+    wolontariusze: 2
+  wielu_wolontariuszy:         # 3
+    rodzaje: [zaginiecie, skutki_zywiolu]
+    wymaga: {potrzebne_rece: dużo, bezpieczne_dla_wolontariusza: tak}
+    wolontariusze: [5, 20]
+
+# ---- 6. Okna krytyczne (minuty) wg kategorii_krytycznej; brak wpisu = brak okna. Wartości robocze.
+okna_krytyczne_min:
+  zatrzymanie_krazenia: 5
+  zawal_zaslabniecie: 10
+  uraz_bez_krwotoku: 20
+  utoniecie: 5           # propozycja do akceptacji zespołu
+
+# ---- 7. ETA (symulacja!): odległość / prędkość + czas do zwolnienia jednostki.
+predkosci_kmh:
+  sluzby: 40
+  wolontariusz: 25
+mnozniki_eta:            # gdy etykieta pasuje, ETA jest mnożone
+  - {id: utrudniony_dojazd, jesli: {utrudniony_dojazd: tak}, mnoznik: 1.5}
+
+# ---- 8. Jednostki służb (liczba do zatwierdzenia przez operatora).
+jednostki:
+  - {id: karetka,  jesli: {rodzaj_zdarzenia: medyczne},  liczba: 1}
+  - {id: karetka,  jesli: {kategoria_krytyczna: [zatrzymanie_krazenia, zawal_zaslabniecie, utoniecie]}, liczba: 1}
+  - {id: straz,    jesli: {rodzaj_zdarzenia: pozar},     liczba: 1}
+  - {id: straz,    jesli: {uwiezieni: tak},              liczba: 1}
+  - {id: straz,    jesli: {potrzebny_sprzet: lodz},      liczba: 1}
+  - {id: karetka,  jesli: {poszkodowani: "6+"},          liczba: 2}

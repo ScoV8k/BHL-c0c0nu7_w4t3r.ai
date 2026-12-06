@@ -13,7 +13,7 @@ Każda funkcja przyjmuje opcjonalne `c` (otwarte połączenie), żeby dało się
 """
 import contextlib, json, math
 from datetime import datetime, timedelta, timezone
-from . import db
+from . import db, rules
 
 KINDS = ["medyczne", "wypadek", "pozar", "zaginiecie", "skutki_zywiolu", "pomoc_codzienna", "inne"]
 PRIORITIES = ["P1", "P2", "P3", "P4"]
@@ -23,8 +23,7 @@ VOLUNTEER_ONLY_SCENARIOS = {1, 3}          # zamyka je KONIEC od wolontariusza
 SKILLS = ["pierwsza_pomoc", "samochod", "poszukiwania", "sprzatanie", "opieka", "noszenie", "transport"]
 EDITABLE_FIELDS = {"priority", "kind", "scenario", "units_needed"}    # z {value, source, at, author}
 PLAIN_FIELDS = {"address", "lat", "lon", "short", "victims", "volunteers_needed"}
-LABEL_AXES = ["rodzaj_zdarzenia", "zagrozenie_zycia", "czas_krytyczny", "poszkodowani",
-              "bezpieczne_dla_wolontariusza", "potrzebne_rece"]
+LABEL_AXES = list(rules.load_axes())          # z backend/config/labels.yaml
 REVIEW_BELOW = 0.6        # pewność etykiety poniżej progu => znacznik 'do sprawdzenia'
 ANSWER_TTL_MIN = 3        # brak odpowiedzi wolontariusza => kolejny kandydat
 EXTRA_CANDIDATES = 0      # dokumentacja: o 1-2 osoby więcej niż trzeba; wstrzymane (commit 686a4b5)
