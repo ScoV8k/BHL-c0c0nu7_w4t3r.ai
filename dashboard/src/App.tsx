@@ -6,7 +6,7 @@ import { IncidentList } from "@/components/incident-list"
 import { IncidentMap } from "@/components/incident-map"
 import { ThemeProvider } from "@/components/theme-provider"
 import { TooltipProvider } from "@/components/ui/tooltip"
-import { INCIDENTS } from "@/data/incidents"
+import { INCIDENTS, UNITS } from "@/data/incidents"
 import { applyFilters, DEFAULT_FILTERS, type IncidentFilters } from "@/lib/incident-filters"
 
 export default function App() {
@@ -38,6 +38,7 @@ export default function App() {
               <aside className="w-[460px] shrink-0 border-r">
                 <IncidentList
                   incidents={incidents}
+                  units={UNITS}
                   visible={visible}
                   filters={filters}
                   onFiltersChange={setFilters}
@@ -48,7 +49,12 @@ export default function App() {
               </aside>
               {/* isolate: z-indeksy Leaflet (400-1000) zostają wewnątrz mapy i nie przykrywają okien dialogowych */}
               <main className="relative isolate min-w-0 flex-1">
-                <IncidentMap incidents={visible} selectedId={selectedId} onSelect={setSelectedId} />
+                <IncidentMap
+                  incidents={visible}
+                  units={UNITS}
+                  selectedId={selectedId}
+                  onSelect={setSelectedId}
+                />
               </main>
             </div>
           </div>

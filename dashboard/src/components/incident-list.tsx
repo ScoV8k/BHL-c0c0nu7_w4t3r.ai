@@ -3,17 +3,31 @@ import { CircleCheckIcon, CircleDotIcon, TimerIcon } from "lucide-react"
 
 import { IncidentCard, type IncidentPatch } from "@/components/incident-card"
 import { IncidentFiltersBar } from "@/components/incident-filters-bar"
-import { statusGroup, type Incident } from "@/data/incidents"
+import { UNIT_STATUS_LABEL, type Incident, type IncidentStatus, type Unit, type UnitStatus } from "@/data/incidents"
 import type { IncidentFilters } from "@/lib/incident-filters"
 
+type Group = "open" | "active" | "closed"
+const GROUP: Record<IncidentStatus, Group> = {
+  nowe: "open",
+  ocenione: "open",
+  przydzielone: "active",
+  w_toku: "active",
+  zakonczone: "closed",
+  anulowane: "closed",
+}
+
+// Liczniki jednostek liczy baza (tu: dane przykładowe), nie model.
+const UNIT_COUNTERS: UnitStatus[] = ["wolna", "wyslana", "na_miejscu"]
+
 const COUNTERS = [
-  { key: "pending", label: "Do zatwierdzenia", icon: CircleDotIcon, tone: "bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300" },
+  { key: "open", label: "Nowe i ocenione", icon: CircleDotIcon, tone: "bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300" },
   { key: "active", label: "W toku", icon: TimerIcon, tone: "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300" },
   { key: "closed", label: "Zakończone", icon: CircleCheckIcon, tone: "bg-green-100 text-green-700 dark:bg-green-950 dark:text-green-300" },
 ] as const
 
 export function IncidentList({
   incidents,
+  units,
   visible,
   filters,
   onFiltersChange,
@@ -22,6 +36,7 @@ export function IncidentList({
   onChange,
 }: {
   incidents: Incident[] // wszystkie (do liczników)
+  units: Unit[]
   visible: Incident[] // po filtrach i sortowaniu (lista i mapa)
   filters: IncidentFilters
   onFiltersChange: (f: IncidentFilters) => void
@@ -31,8 +46,9 @@ export function IncidentList({
 }) {
   const cardRefs = React.useRef(new Map<number, HTMLElement>())
 
-  const counts = { pending: 0, active: 0, closed: 0 }
-  for (const i of incidents) counts[statusGroup(i.status)]++
+  const counts: Record<Group, number> = { open: 0, active: 0, closed: 0 }
+  for (const i of incidents) counts[GROUP[i.status]]++
+  const unitCount = (s: UnitStatus) => units.filter((u) => u.status === s).length
 
   // Po kliknięciu pinezki przewiń listę do rozwiniętej karty.
   React.useEffect(() => {
@@ -57,6 +73,14 @@ export function IncidentList({
             </div>
           ))}
         </div>
+        <p className="-mt-1 flex flex-wrap gap-x-3 text-xs text-muted-foreground">
+          <span className="font-medium text-foreground">Jednostki:</span>
+          {UNIT_COUNTERS.map((s) => (
+            <span key={s}>
+              {UNIT_STATUS_LABEL[s].toLowerCase()} <b className="text-foreground tabular-nums">{unitCount(s)}</b>
+            </span>
+          ))}
+        </p>
         <IncidentFiltersBar filters={filters} onChange={onFiltersChange} />
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-6 pb-6">

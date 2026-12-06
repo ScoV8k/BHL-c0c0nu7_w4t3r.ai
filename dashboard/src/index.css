@@ -200,3 +200,25 @@
 .dark .leaflet-control-attribution a {
   color: #93c5fd;
 }
+
+/* Jednostki służb na mapie: kwadrat z literą typu, kolor wg statusu */
+.unit-pin {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  border: 2px solid #fff;
+  font-size: 12px;
+  font-weight: 800;
+  color: #fff;
+  background: #475569;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.35);
+}
+.unit-pin--wolna { background: #15803d; }
+.unit-pin--wyslana { background: #1d4ed8; }
+.unit-pin--na_miejscu { background: #7c3aed; }
+.unit-pin--powrot { background: #64748b; }
+.unit-pin--niedostepna { background: #9ca3af; }
+.dark .unit-pin { border-color: #111827; }

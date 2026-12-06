@@ -10,18 +10,18 @@ export type IncidentFilters = {
 
 export const ALL_PRIORITIES: Priority[] = ["P1", "P2", "P3", "P4"]
 export const ALL_STATUSES: IncidentStatus[] = [
-  "pending",
-  "approved",
-  "dispatched",
-  "progress",
-  "manual",
-  "closed",
+  "nowe",
+  "ocenione",
+  "przydzielone",
+  "w_toku",
+  "zakonczone",
+  "anulowane",
 ]
 
 export const DEFAULT_FILTERS: IncidentFilters = {
   sort: "newest",
   priorities: ALL_PRIORITIES,
-  statuses: ALL_STATUSES.filter((s) => s !== "closed"),
+  statuses: ALL_STATUSES.filter((s) => s !== "zakonczone" && s !== "anulowane"),
 }
 
 export function isDefaultFilters(f: IncidentFilters) {
@@ -44,7 +44,7 @@ const PRIORITY_RANK: Record<Priority, number> = { P1: 0, P2: 1, P3: 2, P4: 3 }
 function compare(sort: SortOrder) {
   return (a: Incident, b: Incident) => {
     const byTime = minutes(b.time) - minutes(a.time) // nowsze wyżej
-    const byPriority = PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] // ważniejsze wyżej
+    const byPriority = PRIORITY_RANK[a.priority.value] - PRIORITY_RANK[b.priority.value] // ważniejsze wyżej
     // Remis: przy "Najważniejsze" wyżej nowsze, przy "Najnowsze" wyżej ważniejsze.
     return sort === "priority" ? byPriority || byTime : byTime || byPriority
   }
@@ -63,7 +63,7 @@ export function applyFilters(
     .filter(
       (i) =>
         i.id === selectedId ||
-        (f.priorities.includes(i.priority) && f.statuses.includes(i.status)),
+        (f.priorities.includes(i.priority.value) && f.statuses.includes(i.status)),
     )
     .sort(compare(f.sort))
 }

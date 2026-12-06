@@ -4,14 +4,20 @@ import { MapContainer, Marker, ZoomControl, useMap } from "react-leaflet"
 
 import { OfflineBaseLayer } from "@/components/offline-base-layer"
 import { useTheme } from "@/components/theme-provider"
-import { PRIORITY_STYLE, type Incident } from "@/data/incidents"
+import {
+  PRIORITY_STYLE,
+  UNIT_STATUS_LABEL,
+  UNIT_TYPE_LABEL,
+  type Incident,
+  type Unit,
+} from "@/data/incidents"
 
 const WARSAW: [number, number] = [52.2397, 21.0122]
 // Zasięg wyciętego pliku mapy (ten sam bbox co w skrypcie map:extract).
 const WARSAW_BOUNDS: [[number, number], [number, number]] = [[52.09, 20.85], [52.37, 21.28]]
 
 function pinIcon(incident: Incident, selected: boolean) {
-  const s = PRIORITY_STYLE[incident.priority]
+  const s = PRIORITY_STYLE[incident.priority.value]
   return L.divIcon({
     className: "",
     iconSize: [120, 56],
@@ -20,6 +26,17 @@ function pinIcon(incident: Incident, selected: boolean) {
       <span class="incident-pin__label">#${incident.id}</span>
       <span class="incident-pin__dot"></span>
     </div>`,
+  })
+}
+
+const UNIT_LETTER: Record<Unit["type"], string> = { karetka: "K", straz: "S", policja: "P" }
+
+function unitIcon(unit: Unit) {
+  return L.divIcon({
+    className: "",
+    iconSize: [26, 26],
+    iconAnchor: [13, 13],
+    html: `<div class="unit-pin unit-pin--${unit.status}">${UNIT_LETTER[unit.type]}</div>`,
   })
 }
 
@@ -35,10 +52,12 @@ function FocusSelected({ incident }: { incident: Incident | null }) {
 
 export function IncidentMap({
   incidents,
+  units,
   selectedId,
   onSelect,
 }: {
   incidents: Incident[]
+  units: Unit[]
   selectedId: number | null
   onSelect: (id: number) => void
 }) {
@@ -50,6 +69,15 @@ export function IncidentMap({
       <OfflineBaseLayer flavor={resolvedTheme} />
       <ZoomControl position="bottomright" />
       <FocusSelected incident={selected} />
+      {units.map((unit) => (
+        <Marker
+          key={unit.id}
+          position={[unit.lat, unit.lon]}
+          icon={unitIcon(unit)}
+          title={`${UNIT_TYPE_LABEL[unit.type]} ${unit.id}: ${UNIT_STATUS_LABEL[unit.status]}`}
+          keyboard={false}
+        />
+      ))}
       {incidents.map((incident) => {
         const isSelected = incident.id === selectedId
         return (
@@ -58,7 +86,7 @@ export function IncidentMap({
             position={[incident.lat, incident.lon]}
             icon={pinIcon(incident, isSelected)}
             zIndexOffset={isSelected ? 1000 : 0}
-            title={`Zgłoszenie #${incident.id}, ${incident.priority}: ${incident.short}`}
+            title={`Zgłoszenie #${incident.id}, ${incident.priority.value}: ${incident.short}`}
             eventHandlers={{ click: () => onSelect(incident.id) }}
           />
         )
