@@ -40,6 +40,49 @@ def _same_address(a: Optional[str], b: Optional[str]) -> bool:
     return normalize(a or "") == normalize(b or "")
 
 
+# ---- poprawki numeru w trakcie rozmowy („grochowska 240 nie przepraszam 214”)
+# Kontrola cytatu tego nie łapie: stary numer też pada w rozmowie, więc model może wziąć zły.
+# Liczebniki są już cyframi (precleaner), więc wystarczy szukać par numerów wokół znacznika poprawki.
+_NUM = r"(\d+[a-z]?)\b"
+_MARK = r"(?:nie\s*,?\s*)?(?:przepraszam|pomyliłe[mś](?:\s+się)?|poprawiam|to\s+znaczy|znaczy\s+się)\s*,?\s*(?:nie\s*,?\s*)?"
+_CORRECTIONS = (
+    re.compile(_NUM + r"\s*,?\s*" + _MARK + r"(?:[^\W\d]+\s+){0,2}?" + _NUM, re.IGNORECASE),  # 240 nie przepraszam 214
+    re.compile(r"\bnie\s+" + _NUM + r"\s*,?\s+(?:tylko|a|ale)\s+" + _NUM, re.IGNORECASE),     # nie 10 tylko 14
+)
+
+
+def number_corrections(transcript: str) -> tuple[dict[str, str], Optional[str]]:
+    """Zwraca ({stary numer: ostatecznie poprawiony}, cytat ostatniej poprawki)."""
+    found = []
+    for pat in _CORRECTIONS:
+        for m in pat.finditer(transcript):
+            old, new = m.group(1).lower(), m.group(2).lower()
+            if old != new:
+                found.append((m.start(), old, new, m.group(0)))
+    found.sort()
+    fixes: dict[str, str] = {}
+    for _, old, new, _ in found:
+        fixes[old] = new
+    for old in fixes:  # łańcuch poprawek: 240 -> 214 -> 241
+        seen = {old}
+        while fixes[old] in fixes and fixes[old] not in seen:
+            seen.add(fixes[old])
+            fixes[old] = fixes[fixes[old]]
+    return fixes, (found[-1][3] if found else None)
+
+
+def correct_address(value: Optional[str], transcript: str) -> tuple[Optional[str], Optional[str]]:
+    """Podmienia w adresie numer, który zgłaszający potem poprawił. Zwraca (adres, cytat poprawki)
+    albo (adres bez zmian, None)."""
+    if not value:
+        return value, None
+    fixes, quote = number_corrections(transcript)
+    if not fixes:
+        return value, None
+    out = re.sub(r"\b\d+[a-zA-Z]?\b", lambda m: fixes.get(m.group(0).lower(), m.group(0)), value)
+    return (out, quote) if out != value else (value, None)
+
+
 def merge_fields(prev: Optional[Fields], new: CleanerOutput, transcript: str, seq: int) -> tuple[Fields, list[str]]:
     prev = prev or empty_fields()
     flags: list[str] = []
@@ -67,10 +110,17 @@ def merge_fields(prev: Optional[Fields], new: CleanerOutput, transcript: str, se
                 **na.model_dump(), status="ok" if verified and not changed else "do_sprawdzenia", since_seq=seq,
             )
 
+    # Model wziął numer sprzed poprawki: bierzemy numer po poprawce, ale to wymaga potwierdzenia operatora.
+    fixed, fix_quote = correct_address(address.value, transcript)
+    if fix_quote:
+        since = pa.since_seq if _same_address(pa.value, fixed) else seq
+        address = address.model_copy(update={"value": fixed, "quote": fix_quote, "status": "do_sprawdzenia", "since_seq": since})
+        flags += [f for f in ("address_corrected", "address_conflict") if f not in flags]
+
     # ---- poszkodowani
     pv, nv = prev.victims, new.victims
-    if nv.value == "unknown":
-        victims = pv
+    if nv.value is None:
+        victims = pv  # „nie wiadomo” nie kasuje znanej liczby
     else:
         verified = quote_found(nv.quote, transcript)
         if not verified:
@@ -90,7 +140,7 @@ def merge_fields(prev: Optional[Fields], new: CleanerOutput, transcript: str, se
 class CallState:
     """Wszystko, co potok pamięta o jednej rozmowie."""
 
-    call_id: Optional[int]
+    incident_id: Optional[int]
     source: Source = "call"
     chunks: dict[int, str] = field(default_factory=dict)  # seq -> tekst po wstępnym czyszczeniu
     dropped: list[str] = field(default_factory=list)

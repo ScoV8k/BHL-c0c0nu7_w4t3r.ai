@@ -3,22 +3,19 @@ pętle powtórzeń, białe znaki. Czyste funkcje, łatwe do testów."""
 import re
 from dataclasses import dataclass, field
 
-# Zdania, które Whisper wstawia na ciszy lub szumie (napisy z YouTube w danych treningowych).
-# Porównanie na małych literach; wystarczy, że fraza jest częścią zdania.
-HALLUCINATIONS = (
-    "dziękuję za obejrzenie",
-    "dzięki za obejrzenie",
-    "dziękuję za uwagę",
-    "napisy stworzone przez",
-    "napisy wykonane przez",
-    "amara.org",
-    "subskrybuj",
-    "zasubskrybuj",
-    "do zobaczenia w następnym odcinku",
-    "zapraszam na kolejny odcinek",
-    "zostaw łapkę",
-    "www.",
-)
+# Frazy, które Whisper wstawia na ciszy lub szumie (napisy z YouTube w danych treningowych).
+# Wycinana jest tylko sama fraza: w sklejonej rozmowie (get_llm_input) nie ma kropek między
+# fragmentami, więc wycinanie „do końca zdania” kasowałoby prawdziwe zgłoszenie.
+HALLUCINATIONS = [re.compile(p, re.IGNORECASE) for p in (
+    r"dzięk\w* (?:bardzo )?za (?:obejrzenie|oglądanie|uwagę)[.!]?",
+    r"napisy (?:stworzone|wykonane|przygotowane) przez(?: społeczność)?(?: amara\.org)?[.!]?",
+    r"(?:społeczność )?amara\.org[.!]?",
+    r"(?:za)?subskrybuj(?: (?:kanał|nas))?[.!]?",
+    r"do zobaczenia w (?:następnym|kolejnym) (?:odcinku|filmie)[.!]?",
+    r"zapraszam na (?:kolejny|następny) (?:odcinek|film)[.!]?",
+    r"zostaw(?:cie)? łapkę(?: w górę)?[.!]?",
+    r"\bwww\.\S+",
+)]
 
 _SENTENCE_SPLIT = re.compile(r"(?<=[.!?…])\s+")
 _REPEAT_WORD = re.compile(r"\b(\w+)(?:[\s,]+\1\b)+", re.IGNORECASE)
@@ -82,14 +79,13 @@ def is_meaningful(text: str) -> bool:
     return len(_LETTER.findall(text)) >= 2
 
 
-def _cut_hallucination(sentence: str) -> tuple[str, str]:
-    """Wycina tekst od pierwszej frazy-halucynacji do końca zdania. Whisper często nie stawia
-    kropek, więc fraza bywa doklejona do prawdziwej wypowiedzi: tej części nie wolno zgubić."""
-    s = sentence.lower()
-    cut = min((i for i in (s.find(h) for h in HALLUCINATIONS) if i >= 0), default=-1)
-    if cut < 0:
-        return sentence, ""
-    return sentence[:cut].rstrip(" ,;:-"), sentence[cut:]
+def remove_hallucinations(text: str) -> tuple[str, list[str]]:
+    """Wycina frazy-halucynacje i zwraca (tekst, wycięte frazy)."""
+    dropped: list[str] = []
+    for pat in HALLUCINATIONS:
+        dropped += [m.group(0).strip() for m in pat.finditer(text)]
+        text = pat.sub(" ", text)
+    return text, dropped
 
 
 def collapse_repeats(text: str) -> str:
@@ -106,14 +102,10 @@ def preclean(text: str) -> Precleaned:
     text = _SPACES.sub(" ", text or "").strip()
     # Znaczniki dźwięków w nawiasach, np. [MUZYKA], (szum).
     text = re.sub(r"[\[(][^\])]{0,30}[\])]", " ", text)
-    kept, dropped = [], []
+    text, dropped = remove_hallucinations(text)
+    kept: list[str] = []
     for sentence in _SENTENCE_SPLIT.split(text):
-        sentence = sentence.strip()
-        if not sentence:
-            continue
-        sentence, cut = _cut_hallucination(sentence)
-        if cut:
-            dropped.append(cut)
+        sentence = sentence.strip(" ,;:-")
         if not is_meaningful(sentence):
             continue
         # Pętla Whispera: to samo zdanie kilka razy z rzędu.

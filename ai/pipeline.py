@@ -14,7 +14,7 @@ from .basal import Classifier, NullClassifier
 from .cleaner import Cleaner
 from .precleaner import preclean
 from .schemas import (
-    BasalInput, CleanerOutput, LlmAddress, LlmVictims, Meta, PipelineResult, Transcript, empty_fields,
+    BasalInput, CleanerOutput, LlmAddress, LlmVictims, Meta, PipelineResult, Source, Transcript, empty_fields,
 )
 from .state import CallState, merge_fields
 
@@ -33,10 +33,26 @@ class Pipeline:
         self._lock = threading.Lock()
 
     # ---- API
-    def on_chunk(self, call_id: int, seq: int, text: str) -> Optional[PipelineResult]:
-        """Nowy fragment rozmowy. Zwraca wynik albo None, gdy fragment wchłonął trwający przebieg
-        (wynik pojawi się w tym przebiegu) lub gdy nie ma jeszcze nic do pokazania."""
-        st = self._state(call_id)
+    def on_transcript(self, incident_id: Optional[int], text: str, source: Source = "call",
+                      seq: int = 1) -> PipelineResult:
+        """Cała rozmowa (albo SMS) naraz: jeden przebieg, bez pamiętania stanu.
+        To tryb backendu: rozmowa jest transkrybowana po zakończeniu, a tekst daje
+        repo.get_llm_input(incident_id). `seq` to liczba fragmentów w bazie."""
+        st = CallState(incident_id=incident_id, source=source)
+        pre = preclean(text)
+        st.dropped.extend(pre.dropped)
+        st.chunks[seq] = pre.text if pre.meaningful else ""
+        return self._process(st, seq, [])
+
+    def on_sms(self, phone: str, body: str, incident_id: Optional[int] = None) -> PipelineResult:
+        """SMS obywatela: jeden przebieg."""
+        log.info("SMS od %s", phone)
+        return self.on_transcript(incident_id, body, source="sms")
+
+    def on_chunk(self, incident_id: int, seq: int, text: str) -> Optional[PipelineResult]:
+        """Tryb na żywo: nowy fragment rozmowy. Zwraca wynik albo None, gdy fragment wchłonął
+        trwający przebieg (wynik pojawi się w tym przebiegu) lub gdy nie ma jeszcze nic do pokazania."""
+        st = self._state(incident_id)
         pre = preclean(text)
         with st.data_lock:
             st.dropped.extend(pre.dropped)
@@ -46,30 +62,21 @@ class Pipeline:
             st.chunks[seq] = pre.text
         return self._drain(st)
 
-    def on_sms(self, phone: str, body: str) -> PipelineResult:
-        """SMS obywatela: jeden przebieg, bez pamiętania stanu."""
-        st = CallState(call_id=None, source="sms")
-        pre = preclean(body)
-        st.dropped.extend(pre.dropped)
-        st.chunks[1] = pre.text if pre.meaningful else ""
-        log.info("SMS od %s", phone)
-        return self._process(st, 1, [])
-
-    def result(self, call_id: int) -> Optional[PipelineResult]:
-        st = self._states.get(call_id)
+    def result(self, incident_id: int) -> Optional[PipelineResult]:
+        st = self._states.get(incident_id)
         return st.last if st else None
 
-    def end_call(self, call_id: int) -> Optional[PipelineResult]:
+    def end_call(self, incident_id: int) -> Optional[PipelineResult]:
         with self._lock:
-            st = self._states.pop(call_id, None)
+            st = self._states.pop(incident_id, None)
         return st.last if st else None
 
     # ---- wewnętrzne
-    def _state(self, call_id: int) -> CallState:
+    def _state(self, incident_id: int) -> CallState:
         with self._lock:
-            if call_id not in self._states:
-                self._states[call_id] = CallState(call_id=call_id)
-            return self._states[call_id]
+            if incident_id not in self._states:
+                self._states[incident_id] = CallState(incident_id=incident_id)
+            return self._states[incident_id]
 
     def _drain(self, st: CallState) -> Optional[PipelineResult]:
         result = None
@@ -116,7 +123,7 @@ class Pipeline:
                 )
             else:
                 result = PipelineResult(
-                    call_id=st.call_id, seq=target, source=st.source, revision=st.revision, created_at=_now(),
+                    incident_id=st.incident_id, seq=target, source=st.source, revision=st.revision, created_at=_now(),
                     transcript=Transcript(raw=transcript, clean_text="", dropped=dropped),
                     summary="", fields=empty_fields(), flags=flags, meta=meta,
                 )
@@ -125,7 +132,7 @@ class Pipeline:
             fields, merge_flags = merge_fields(st.last.fields if st.last else None, out, transcript, target)
             st.revision += 1
             basal_input = BasalInput(
-                call_id=st.call_id, seq=target, source=st.source, text=out.clean_text, summary=out.summary,
+                incident_id=st.incident_id, seq=target, source=st.source, text=out.clean_text, summary=out.summary,
                 fields={"address": fields.address.value, "victims": fields.victims.value},
             )
             try:
@@ -134,7 +141,7 @@ class Pipeline:
                 log.error("basal-omni: %s", e)
                 labels, merge_flags = {}, merge_flags + ["basal_error"]
             result = PipelineResult(
-                call_id=st.call_id, seq=target, source=st.source, revision=st.revision, created_at=_now(),
+                incident_id=st.incident_id, seq=target, source=st.source, revision=st.revision, created_at=_now(),
                 transcript=Transcript(raw=transcript, clean_text=out.clean_text, dropped=dropped),
                 summary=out.summary, fields=fields, missing=out.missing, flags=flags + merge_flags,
                 basal_input=basal_input, labels=labels, meta=meta,

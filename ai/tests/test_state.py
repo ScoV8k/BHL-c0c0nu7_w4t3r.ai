@@ -48,10 +48,33 @@ def test_verified_address_correction_is_taken_but_flagged():
     assert "address_conflict" in flags
 
 
-def test_victims_unknown_keeps_previous_and_change_updates_since_seq():
+def test_victims_null_keeps_previous_and_change_updates_since_seq():
     f1, _ = merge_fields(None, out(victims="1", vquote="sąsiad leży"), T, seq=1)
-    f2, _ = merge_fields(f1, out(victims="unknown"), T, seq=2)
+    f2, _ = merge_fields(f1, out(victims=None), T, seq=2)
     assert f2.victims.value == "1" and f2.victims.since_seq == 1
     t = T + " jest ich chyba trzech"
-    f3, _ = merge_fields(f2, out(victims="2-4", vquote="jest ich chyba trzech"), t, seq=3)
-    assert f3.victims.value == "2-4" and f3.victims.status == "ok" and f3.victims.since_seq == 3
+    f3, _ = merge_fields(f2, out(victims="2-5", vquote="jest ich chyba trzech"), t, seq=3)
+    assert f3.victims.value == "2-5" and f3.victims.status == "ok" and f3.victims.since_seq == 3
+
+
+def test_number_corrections():
+    from ai.state import number_corrections
+    assert number_corrections("grochowska 240 nie przepraszam 214 sąsiadka")[0] == {"240": "214"}
+    assert number_corrections("marszałkowska 10 przepraszam nie 10 tylko 14")[0] == {"10": "14"}
+    assert number_corrections("długa 5, pomyliłem się, 7a")[0] == {"5": "7a"}
+    assert number_corrections("długa 12 a potem 3 piętro ma 80 lat")[0] == {}
+    assert number_corrections("numer 240 przepraszam 214 nie 214 tylko 241")[0] == {"240": "241", "214": "241"}
+
+
+def test_address_before_correction_is_fixed_and_flagged():
+    t = "czuć gaz gdzie pan jest grochowska 240 nie przepraszam 214 sąsiadka nie otwiera"
+    f, flags = merge_fields(None, out(address="Grochowska 240", quote="grochowska 240"), t, seq=4)
+    assert f.address.value == "Grochowska 214" and f.address.status == "do_sprawdzenia"
+    assert f.address.quote == "240 nie przepraszam 214"
+    assert "address_corrected" in flags and "address_conflict" in flags
+
+
+def test_correct_address_from_model_stays_ok():
+    t = "grochowska 240 nie przepraszam 214"
+    f, flags = merge_fields(None, out(address="Grochowska 214", quote="przepraszam 214"), t, seq=4)
+    assert f.address.value == "Grochowska 214" and f.address.status == "ok" and flags == []

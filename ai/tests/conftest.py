@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT))
 from ai.cleaner import Cleaner  # noqa: E402
 
 
-def llm_json(address=None, kind=None, quote=None, victims="unknown", vquote=None, detail=None,
+def llm_json(address=None, kind=None, quote=None, victims=None, vquote=None, detail=None,
              clean_text="Opis zdarzenia.", summary="Streszczenie.", missing=()):
     return json.dumps({
         "clean_text": clean_text, "summary": summary,

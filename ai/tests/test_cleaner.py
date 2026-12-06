@@ -38,7 +38,7 @@ def test_nullish_address_words_become_null(make_cleaner):
 
 
 def test_strips_think_block_and_tidies(make_cleaner):
-    reply = "<think>hmm</think>" + llm_json(address="  ", kind="adres", victims="unknown", vquote="x",
+    reply = "<think>hmm</think>" + llm_json(address="  ", kind="adres", victims=None, vquote="x",
                                             summary="a" * 400, missing=["", "adres", "b", "c", "d"])
     cleaner, _ = make_cleaner([reply])
     out = cleaner.run("coś").output
@@ -46,3 +46,10 @@ def test_strips_think_block_and_tidies(make_cleaner):
     assert out.victims.quote is None
     assert len(out.summary) <= 240 and out.summary.endswith("…")
     assert out.missing == ["adres", "b", "c"]
+
+
+def test_sentence_instead_of_address_goes_to_detail(make_cleaner):
+    reply = llm_json(address="nie wiem gdzie jestem jakieś bloki obok jest żabka", kind="miejsce", quote="nie wiem")
+    cleaner, _ = make_cleaner([reply])
+    a = cleaner.run("coś").output.address
+    assert a.value is None and a.kind == "brak" and a.detail == "nie wiem gdzie jestem jakieś bloki obok jest żabka"

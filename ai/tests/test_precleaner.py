@@ -46,3 +46,10 @@ def test_number_words_to_digits():
 
 def test_preclean_converts_numbers():
     assert preclean("grochowska sto dwadzieścia").text == "grochowska 120"
+
+
+def test_hallucination_inside_joined_transcript_keeps_rest():
+    # get_llm_input skleja fragmenty spacją: brak kropki po halucynacji nie może skasować zgłoszenia
+    r = preclean("Napisy stworzone przez społeczność Amara.org dzień dobry drzewo spadło na ulicę puławska trzysta")
+    assert r.text == "dzień dobry drzewo spadło na ulicę puławska 300"
+    assert r.dropped == ["Napisy stworzone przez społeczność Amara.org"]

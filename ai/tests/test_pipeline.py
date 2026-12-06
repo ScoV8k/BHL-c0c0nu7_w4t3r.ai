@@ -19,7 +19,7 @@ def test_full_flow_builds_result_and_basal_input(make_cleaner):
     assert r2.fields.address.value == "Długa 12" and r2.fields.address.status == "ok"
     assert r2.fields.victims.since_seq == 1
     assert r2.basal_input.model_dump() == {
-        "call_id": 7, "seq": 2, "source": "call", "text": "Sąsiad leży na klatce. Ul. Długa 12.",
+        "incident_id": 7, "seq": 2, "source": "call", "text": "Sąsiad leży na klatce. Ul. Długa 12.",
         "summary": "Mężczyzna leży na klatce, Długa 12.", "fields": {"address": "Długa 12", "victims": "1"},
     }
     assert r2.labels == {} and r2.meta.model == "fake"
@@ -71,7 +71,7 @@ def test_sms(make_cleaner):
     sms = llm_json(address="Wał Miedzeszyński 401", quote="wał miedzeszyński 401", victims="0", vquote="nikt nie jest ranny")
     cleaner, client = make_cleaner([sms])
     r = Pipeline(cleaner=cleaner).on_sms("+48500100200", "Zalało piwnicę, Wał Miedzeszyński 401, nikt nie jest ranny")
-    assert r.source == "sms" and r.call_id is None and r.fields.victims.value == "0"
+    assert r.source == "sms" and r.incident_id is None and r.fields.victims.value == "0"
     assert "SMS od obywatela" in client.calls[0]["messages"][1]["content"]
 
 

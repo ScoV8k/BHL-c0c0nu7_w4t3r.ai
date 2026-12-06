@@ -53,11 +53,14 @@ def _tidy(out: CleanerOutput) -> CleanerOutput:
             if isinstance(val, str):
                 val = val.strip()
                 setattr(obj, n, None if val.lower().strip(" .") in _NULLISH else val)
+    if a.value is not None and len(a.value.split()) > config.ADDRESS_MAX_WORDS:
+        # model przepisał całe zdanie zamiast adresu („nie wiem gdzie jestem jakieś bloki…”)
+        a.detail, a.value = a.detail or a.value, None
     if a.value is None:
-        a.kind, a.quote, a.detail = "brak", None, a.detail
+        a.kind, a.quote = "brak", None
     elif a.kind == "brak":
         a.kind = "miejsce"
-    if v.value == "unknown":
+    if v.value is None:
         v.quote = None
     out.clean_text = out.clean_text.strip()
     out.summary = out.summary.strip()

@@ -13,5 +13,7 @@ SEED = int(os.getenv("CLEANER_SEED", "42"))
 # Druga próba, gdy model zwróci niepoprawny JSON; potem zostaje poprzedni stan.
 MAX_ATTEMPTS = int(os.getenv("CLEANER_MAX_ATTEMPTS", "2"))
 SUMMARY_MAX_CHARS = 240
+# Dłuższy „adres” to przepisane zdanie, nie adres („Aleje Jerozolimskie 54 m. 3” ma 5 słów).
+ADDRESS_MAX_WORDS = 6
 # Ile słów cytatu musi wystąpić w transkrypcji, żeby uznać go za prawdziwy.
 QUOTE_MIN_COVERAGE = 0.75

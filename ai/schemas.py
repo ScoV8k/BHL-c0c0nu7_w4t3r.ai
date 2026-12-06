@@ -4,8 +4,8 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
-# Wartości jak w backend/schema.sql (reports.victims), nie jak w PDF.
-Victims = Literal["0", "1", "2-4", "5+", "unknown"]
+# Wartości jak w backend/schema.sql (incidents.victims, schemat v3) i w PDF; null = nie wiadomo.
+Victims = Literal["0", "1", "2-5", "6+"]
 AddressKind = Literal["adres", "miejsce", "brak"]
 FieldStatus = Literal["ok", "do_sprawdzenia", "brak"]
 Source = Literal["call", "sms"]
@@ -20,7 +20,7 @@ class LlmAddress(BaseModel):
 
 
 class LlmVictims(BaseModel):
-    value: Victims
+    value: Optional[Victims] = Field(description="Liczba poszkodowanych; null gdy nie wiadomo")
     quote: Optional[str] = Field(description="Dosłowny fragment transkrypcji, z którego wynika liczba osób")
 
 
@@ -55,7 +55,7 @@ class Transcript(BaseModel):
 
 
 class BasalInput(BaseModel):
-    call_id: Optional[int]          # None dla SMS
+    incident_id: Optional[int]      # None, gdy zgłoszenia jeszcze nie ma w bazie
     seq: int
     source: Source
     text: str                       # clean_text
@@ -76,7 +76,7 @@ class Meta(BaseModel):
 
 
 class PipelineResult(BaseModel):
-    call_id: Optional[int]
+    incident_id: Optional[int]
     seq: int
     source: Source
     revision: int
@@ -94,5 +94,5 @@ class PipelineResult(BaseModel):
 def empty_fields() -> Fields:
     return Fields(
         address=AddressField(value=None, kind="brak", detail=None, quote=None, status="brak"),
-        victims=VictimsField(value="unknown", quote=None, status="brak"),
+        victims=VictimsField(value=None, quote=None, status="brak"),
     )

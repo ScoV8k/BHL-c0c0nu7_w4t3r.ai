@@ -1,6 +1,6 @@
 # Potok AI: LLM czyszczący
 
-Moduł zamienia surową transkrypcję rozmowy na 112 (albo SMS obywatela) w **oczyszczony opis, streszczenie i dwa pola: adres i liczbę poszkodowanych**. Wynik trafia do basal-omni, który dokłada etykiety z prawdopodobieństwami. Na razie potok niczego nie zapisuje do backendu.
+Moduł zamienia surową transkrypcję rozmowy na 112 (albo SMS obywatela) w **oczyszczony opis, streszczenie i dwa pola: adres i liczbę poszkodowanych**. Wynik trafia do basal-omni, który dokłada etykiety z prawdopodobieństwami. Wejście czyta z backendu (`repo.get_llm_input`), a treść dla `POST /incidents/{id}/evaluate` buduje, ale na razie jej nie wysyła.
 
 Miejsce w architekturze (dokument „Architektura systemu”, sekcja „Przegląd przepływu”):
 
@@ -15,8 +15,10 @@ Wymagania z dokumentu, które spełnia:
 |---|---|
 | „streszczenie rozmowy i pola: adres, liczby osób” | `CleanerOutput.summary`, `address`, `victims` |
 | Oś `poszkodowani` nadaje „LLM czyszczący lub basal-omni” | `fields.victims` |
-| Etykiety „przeliczane przy każdym nowym fragmencie transkrypcji” | `Pipeline.on_chunk` uruchamia przebieg po każdym fragmencie |
-| Wejście z Whispera lub z SMS-a obywatela | `on_chunk` i `on_sms` |
+| Etykiety „przeliczane przy każdym nowym fragmencie transkrypcji” | tryb na żywo: `Pipeline.on_chunk` uruchamia przebieg po każdym fragmencie |
+| Rozmowa transkrybowana w całości po zakończeniu (decyzja zespołu, `claude_database.md`) | `Pipeline.on_transcript`, `backend_io.clean_incident` |
+| Wejście z Whispera lub z SMS-a obywatela | `on_transcript`, `on_chunk`, `on_sms` |
+| Kontrakt A → C: `summary`, `fields: {address, victims}`, `labels` | `backend_io.evaluate_payload` |
 | LLM czyszczący i agent to ten sam model z innym promptem | `CLEANER_MODEL`, prompt w `prompts/cleaner_pl.md` |
 | „ten sam LLM z wymuszonym JSON-em” | schemat `CleanerOutput` przekazywany Ollamie jako `format` |
 | Długi `keep_alive`, żeby model nie był zwalniany w trakcie demo | `OLLAMA_KEEP_ALIVE=2h` |
@@ -31,8 +33,11 @@ ollama pull qwen3:4b
 .venv/bin/python -m ai.cli --text data/eval/b_zaslabniecie.json            # wynik po każdym fragmencie
 .venv/bin/python -m ai.cli --text data/eval/b_zaslabniecie.json --final    # tylko wynik końcowy
 .venv/bin/python -m ai.cli --sms "Zalało piwnicę, Wał Miedzeszyński 401, nikt nie jest ranny"
+.venv/bin/python -m ai.cli --incident 14                                    # zgłoszenie z bazy (cała rozmowa)
+.venv/bin/python -m ai.cli --incident 14 --api http://localhost:8000        # to samo przez API
 .venv/bin/python -m ai.cli --audio data/audio/rozmowa.wav --window 8      # wymaga faster-whisper
-.venv/bin/python -m ai.eval                                                # trafność i czasy
+.venv/bin/python -m ai.eval                                                # trafność i czasy, cała rozmowa naraz
+.venv/bin/python -m ai.eval --mode live                                    # fragment po fragmencie
 .venv/bin/python -m pytest ai/tests                                        # testy, bez Ollamy
 ```
 
@@ -40,28 +45,50 @@ ollama pull qwen3:4b
 
 ## Użycie w kodzie
 
+Tryb backendu (domyślny): rozmowa jest transkrybowana w całości po zakończeniu (`whisper/transcribe_to_db.py`), więc LLM dostaje jeden tekst.
+
 ```python
+from ai.backend_io import clean_incident, evaluate_payload
 from ai.pipeline import Pipeline
 
-pipe = Pipeline()                                  # domyślnie Cleaner() z qwen3:4b i NullClassifier
-res = pipe.on_chunk(call_id=7, seq=1, text="halo halo sąsiad leży na klatce")
-res = pipe.on_chunk(call_id=7, seq=2, text="długa dwanaście drugie piętro")
+pipe = Pipeline()                         # domyślnie Cleaner() z qwen3:4b i NullClassifier
+res = clean_incident(14, pipe)            # repo.get_llm_input(14) -> jeden przebieg LLM
+res = clean_incident(14, pipe, api_url="http://localhost:8000")   # to samo przez GET /incidents/14/llm_input
 
-res.summary                      # "Mężczyzna leży nieprzytomny na klatce przy ul. Długiej 12…"
-res.fields.address.value         # "Długa 12"
-res.basal_input                  # to dostaje basal-omni
-pipe.result(7)                   # ostatni wynik rozmowy
-pipe.end_call(7)                 # zwalnia stan rozmowy, zwraca ostatni wynik
+res.summary                               # "Mężczyzna leży nieprzytomny na klatce przy ul. Długiej 12…"
+res.fields.address.value                  # "Długa 12"
+res.basal_input                           # to dostaje basal-omni
+evaluate_payload(res)                     # {"summary", "fields": {"address", "victims"}, "labels"} dla POST /incidents/14/evaluate
 
-pipe.on_sms("+48500100200", "Zalało piwnicę, Wał Miedzeszyński 401")   # jeden przebieg, bez stanu
+pipe.on_transcript(14, "halo sąsiad leży długa dwanaście", source="call")   # bez bazy, gotowy tekst
+pipe.on_sms("+48500100200", "Zalało piwnicę, Wał Miedzeszyński 401")      # SMS, jeden przebieg
 ```
 
-`call_id` i `seq` to te same numery, które backend zapisuje w `transcript_chunks` (`POST /calls/{call_id}/chunks?seq=N`).
+Tryb na żywo (gdyby Whisper oddawał fragmenty w trakcie rozmowy):
+
+```python
+res = pipe.on_chunk(incident_id=14, seq=1, text="halo halo sąsiad leży na klatce")
+res = pipe.on_chunk(incident_id=14, seq=2, text="długa dwanaście drugie piętro")
+pipe.result(14)                           # ostatni wynik
+pipe.end_call(14)                         # zwalnia stan, zwraca ostatni wynik
+```
+
+`incident_id` i `seq` to te same numery, które backend zapisuje w `transcript_chunks` (`POST /ingest/transcript`).
+
+## Połączenie z backendem (`backend_io.py`)
+
+| Funkcja | Co robi |
+|---|---|
+| `load_llm_input(incident_id, api_url=None)` | `{"incident_id", "source", "transcript", "chunks"}`: bez `api_url` przez `repo.get_llm_input` (bezpośrednio z SQLite, jak `transcribe_to_db.py`), z `api_url` przez `GET /incidents/{id}/llm_input` |
+| `clean_incident(incident_id, pipeline=None, api_url=None)` | pobiera rozmowę i robi `pipeline.on_transcript(...)`; `seq` = liczba fragmentów w bazie |
+| `evaluate_payload(result)` | buduje `{"summary", "fields": {"address", "victims"}, "labels"}`, czyli część potoku AI w `POST /incidents/{id}/evaluate`. **Niczego nie wysyła.** `result` (priorytet, scenariusz, luka) dokłada silnik reguł. |
+
+Test `test_backend_io.py` sprawdza na prawdziwej bazie testowej, że `repo.evaluate_incident(**evaluate_payload(...))` przechodzi walidację backendu. Backend sam pilnuje dwóch rzeczy: adres z LLM trafia do zgłoszenia tylko wtedy, gdy kolumna jest pusta (inny zostaje sugestią w `suggestions`), a `victims` musi być jedną z wartości `0 | 1 | 2-5 | 6+` albo `null`.
 
 ## Jak przebiega jeden fragment
 
 ```
-on_chunk(call_id, seq, text)
+on_transcript(incident_id, tekst) / on_chunk(incident_id, seq, tekst)
  │
  ├─ 1. precleaner.preclean(text)                         (kod, bez LLM)
  │     ├ wycina halucynacje Whispera: od frazy do końca zdania → transcript.dropped
@@ -78,7 +105,8 @@ on_chunk(call_id, seq, text)
  │     │  temperature 0, seed 42, num_ctx 4096, num_predict 768, keep_alive 2h
  │     ├ niepoprawny JSON → jeszcze jedna próba z prośbą o poprawny JSON (flaga llm_retry)
  │     ├ druga porażka → flaga llm_invalid_json; brak Ollamy → llm_unavailable
- │     └ porządkowanie: puste napisy i słowa typu "unknown" → null, value=null ⇒ kind="brak",
+ │     └ porządkowanie: puste napisy i słowa typu "unknown" → null, „adres” dłuższy niż 6 słów → detail,
+ │       value=null ⇒ kind="brak",
  │       streszczenie przycięte do 240 znaków, najwyżej 3 braki w missing
  │
  ├─ 4. state.merge_fields(poprzednie pola, nowa odpowiedź, transkrypcja, seq)
@@ -124,14 +152,14 @@ Ten schemat (`CleanerOutput.model_json_schema()`) jest przekazywany Ollamie jako
 | `address.kind` | `adres` \| `miejsce` \| `brak` | `adres`: ulica z numerem. `miejsce`: obiekt, skrzyżowanie, ulica bez numeru. `brak`: miejsce nie padło. Przyda się przy geokodowaniu. |
 | `address.detail` | str \| null | Piętro, mieszkanie, klatka, punkt orientacyjny |
 | `address.quote`, `victims.quote` | str \| null | Dosłowny fragment transkrypcji, z którego wynika wartość. Służy do kontroli zmyśleń. |
-| `victims.value` | `0` \| `1` \| `2-4` \| `5+` \| `unknown` | Liczba osób rannych, chorych lub w bezpośrednim zagrożeniu. Wartości jak w `backend/schema.sql`. |
+| `victims.value` | `0` \| `1` \| `2-5` \| `6+` \| `null` | Liczba osób rannych, chorych lub w bezpośrednim zagrożeniu; `null` = nie wiadomo. Wartości jak w `backend/schema.sql` (schemat v3) i w PDF. |
 | `missing` | list[str] | Do 3 braków ważnych dla dyspozytora. Przyda się narzędziu agenta `suggest_followup_questions`. |
 
 ### Wynik potoku: `PipelineResult`
 
 ```json
 {
-  "call_id": 7, "seq": 3, "source": "call", "revision": 3, "created_at": "2026-12-06T10:49:12",
+  "incident_id": 7, "seq": 3, "source": "call", "revision": 3, "created_at": "2026-12-06T10:49:12",
   "transcript": {
     "raw": "halo sąsiad leży na klatce nie odpowiada gdzie pani jest długa dwanaście drugie piętro ...",
     "clean_text": "Sąsiad leży na klatce schodowej i nie odpowiada. ...",
@@ -145,7 +173,7 @@ Ten schemat (`CleanerOutput.model_json_schema()`) jest przekazywany Ollamie jako
   },
   "missing": ["wiek i choroby poszkodowanego"],
   "flags": [],
-  "basal_input": {"call_id": 7, "seq": 3, "source": "call", "text": "Sąsiad leży ...", "summary": "Mężczyzna ...",
+  "basal_input": {"incident_id": 7, "seq": 3, "source": "call", "text": "Sąsiad leży ...", "summary": "Mężczyzna ...",
                   "fields": {"address": "Długa 12", "victims": "1"}},
   "labels": {},
   "meta": {"model": "qwen3:4b", "latency_ms": 1840, "attempts": 1, "skipped_seqs": []}
@@ -154,7 +182,7 @@ Ten schemat (`CleanerOutput.model_json_schema()`) jest przekazywany Ollamie jako
 
 | Pole | Znaczenie |
 |---|---|
-| `call_id` | Numer rozmowy z backendu; `null` dla SMS |
+| `incident_id` | Numer zgłoszenia w backendzie; `null`, gdy tekst nie pochodzi z bazy |
 | `seq` | Ostatni fragment uwzględniony w wyniku |
 | `revision` | Licznik udanych przebiegów LLM w tej rozmowie. Pozwala odrzucić spóźniony wynik (mniejszy `revision`). |
 | `transcript.raw` | Cała transkrypcja po wstępnym czyszczeniu, do audytu |
@@ -178,6 +206,7 @@ Ten schemat (`CleanerOutput.model_json_schema()`) jest przekazywany Ollamie jako
 | `address_quote_not_found` | Model podał adres, którego nie ma w transkrypcji | pole `do_sprawdzenia` albo zostaje poprzedni adres |
 | `victims_quote_not_found` | To samo dla liczby osób | pole `do_sprawdzenia` |
 | `address_conflict` | Adres zmienił się w trakcie rozmowy | operator powinien potwierdzić |
+| `address_corrected` | Zgłaszający poprawił numer („240, nie, przepraszam, 214”), a model wziął stary; kod podmienił numer na poprawiony | operator powinien potwierdzić (status `do_sprawdzenia`) |
 | `basal_error` | Klasyfikator rzucił wyjątek | `labels = {}`, potok działa dalej |
 
 ## Scalanie pól (`state.merge_fields`)
@@ -201,10 +230,20 @@ Liczba osób:
 
 | Poprzednio | Teraz model mówi | Wynik |
 |---|---|---|
-| dowolnie | `unknown` | bez zmian |
+| dowolnie | `null` (nie wiadomo) | bez zmian |
 | ta sama wartość | ta sama wartość | bez zmian |
 | inna wartość | wartość z cytatem | nowa wartość, `ok`, `since_seq = seq` (liczba osób może rosnąć w trakcie rozmowy) |
 | inna wartość | wartość bez cytatu | nowa wartość, `do_sprawdzenia`, flaga `victims_quote_not_found` |
+
+**Poprawka numeru** (`number_corrections`, `correct_address`). Kontrola cytatu nie wystarczy, gdy zgłaszający się poprawia: stary numer też pada w rozmowie, więc cytat „grochowska 240” jest prawdziwy, choć adres jest zły. Kod szuka więc par numerów wokół znacznika poprawki:
+
+| Wzorzec w transkrypcji | Poprawka |
+|---|---|
+| `240 nie przepraszam 214`, `5, pomyliłem się, 7a`, `12 to znaczy 14` | 240 → 214, 5 → 7a, 12 → 14 |
+| `nie 10 tylko 14`, `nie 10, a 14` | 10 → 14 |
+| `240 przepraszam 214 nie 214 tylko 241` (łańcuch) | 240 → 241 |
+
+Jeśli numer w adresie od modelu jest na liście poprawionych, kod podmienia go na ostateczny, ustawia status `do_sprawdzenia`, cytat poprawki i flagi `address_corrected`, `address_conflict`. Jeśli model sam wziął dobry numer, nic się nie zmienia (status `ok`). Działa to, bo liczebniki są już cyframi (krok wstępnego czyszczenia).
 
 W kolejnym przebiegu model dostaje jako „POPRZEDNI WYNIK” stan **po scaleniu**, a nie swoją surową odpowiedź.
 
@@ -212,7 +251,7 @@ W kolejnym przebiegu model dostaje jako „POPRZEDNI WYNIK” stan **po scaleniu
 
 ```python
 class BasalInput(BaseModel):
-    call_id: int | None        # None dla SMS
+    incident_id: int | None    # None, gdy tekst nie pochodzi z bazy
     seq: int
     source: Literal["call", "sms"]
     text: str                  # clean_text
@@ -228,10 +267,10 @@ Podłączenie basala to jedna linia: `Pipeline(classifier=TwojBasal())`. Klasyfi
 ## Prompt (`prompts/cleaner_pl.md`)
 
 Prompt systemowy jest po polsku i ma 8 zasad oraz jeden przykład. Najważniejsze zasady:
-1. Nie dodawaj faktów, a czego nie powiedziano, to `null` albo `unknown`.
+1. Nie dodawaj faktów, a czego nie powiedziano, to `null`.
 2. W `clean_text` pomiń pytania dyspozytora i wypełniacze. Liczby przychodzą już jako cyfry i trzeba je przepisać dokładnie.
 3. `quote` ma być **dosłownym** fragmentem transkrypcji.
-4. Gdy zgłaszający poprawia adres, weź ostatnią wersję.
+4. Adres to miejsce, do którego trzeba wysłać pomoc (przy zaginięciu: gdzie ostatnio widziano osobę). Gdy zgłaszający poprawia adres, weź ostatnią wersję. Opis bez nazwy („jakieś bloki”) idzie do `detail`.
 5. Zgłaszający liczy się jako poszkodowany tylko wtedy, gdy sam potrzebuje pomocy.
 
 Wiadomość użytkownika ma postać:
@@ -269,13 +308,14 @@ Po każdej zmianie promptu uruchom `python -m ai.eval` i porównaj wynik z tabel
 | `precleaner.py` | `preclean()`, `words_to_digits()`, `collapse_repeats()`, `is_meaningful()`, lista `HALLUCINATIONS` |
 | `prompts/cleaner_pl.md` | prompt systemowy |
 | `cleaner.py` | `Cleaner.run()`: wywołanie modelu, walidacja, ponowna próba, porządkowanie |
-| `state.py` | `CallState`, `merge_fields()`, `quote_found()`, `normalize()` |
+| `state.py` | `CallState`, `merge_fields()`, `quote_found()`, `number_corrections()`, `correct_address()`, `normalize()` |
 | `basal.py` | `Classifier` (Protocol), `NullClassifier` |
-| `pipeline.py` | `Pipeline.on_chunk()`, `on_sms()`, `result()`, `end_call()` |
+| `pipeline.py` | `Pipeline.on_transcript()`, `on_sms()`, `on_chunk()`, `result()`, `end_call()` |
+| `backend_io.py` | `load_llm_input()`, `clean_incident()`, `evaluate_payload()` |
 | `cli.py` | uruchomienie z pliku, nagrania albo SMS-a |
 | `eval.py` | ocena na `data/eval` ([opis zbioru](../data/eval/README.md)) |
 | `config.py` | ustawienia |
-| `tests/` | 28 testów pytest z atrapą `ollama.Client` (`FakeClient` w `conftest.py`) |
+| `tests/` | 37 testów pytest z atrapą `ollama.Client` (`FakeClient` w `conftest.py`) |
 
 Poza modułem: `whisper/transcribe.py` ma funkcję `transcribe_segments(path)`, która zwraca segmenty z czasami. `cli --audio` grupuje je w okna (`--window`, domyślnie 8 s), żeby udawać transkrypcję na żywo.
 
@@ -283,34 +323,43 @@ Poza modułem: `whisper/transcribe.py` ma funkcję `transcribe_segments(path)`, 
 
 `.venv/bin/python -m pytest ai/tests` działa bez Ollamy i trwa poniżej sekundy. Sprawdza:
 - wstępne czyszczenie: halucynacje, także doklejone do prawdziwej wypowiedzi, powtórzenia, liczebniki, znaczniki, puste fragmenty;
-- scalanie: kontrolę cytatów, zachowanie znanych pól, poprawkę adresu, niepotwierdzoną zmianę, liczbę osób;
-- cleaner: kształt zapytania (`think=False`, `format`, temperatura), ponowną próbę, rezygnację, brak Ollamy, blok `<think>`, przycinanie;
-- potok: pełny przebieg, `basal_input`, podłączenie klasyfikatora i jego błąd, utrzymanie stanu przy awarii LLM, SMS, łączenie fragmentów przychodzących w trakcie obliczeń (test wielowątkowy).
+- scalanie: kontrolę cytatów, zachowanie znanych pól, poprawkę adresu, wykrywanie poprawki numeru („240 nie przepraszam 214”, łańcuch poprawek), niepotwierdzoną zmianę, liczbę osób;
+- cleaner: kształt zapytania (`think=False`, `format`, temperatura), ponowną próbę, rezygnację, brak Ollamy, blok `<think>`, przycinanie, zdanie zamiast adresu;
+- backend: odczyt `get_llm_input` z bazy testowej, `evaluate_payload` przyjęte przez `repo.evaluate_incident`, `victims = null`;
+- potok: pełny przebieg, `on_transcript`, `basal_input`, podłączenie klasyfikatora i jego błąd, utrzymanie stanu przy awarii LLM, SMS, łączenie fragmentów przychodzących w trakcie obliczeń (test wielowątkowy).
 
 ## Wyniki na modelu
 
-Pomiar z 6.12.2026: `qwen3:4b` (Q4_K_M, 2,5 GB na dysku, **3,2 GB w pamięci**, 100% GPU), Apple M4 Pro, 24 GB RAM, Ollama 0.40.21, `python -m ai.eval` na 9 przypadkach z [data/eval](../data/eval/README.md).
+Pomiar z 6.12.2026: `qwen3:4b` (Q4_K_M, 2,5 GB na dysku, **3,2 GB w pamięci**, 100% GPU), Apple M4 Pro, 24 GB RAM, Ollama 0.40.21, `python -m ai.eval` na 9, a od ostatniego wiersza 10 przypadkach z [data/eval](../data/eval/README.md).
 
-| Wersja | Adres | Liczba osób | Czas przebiegu (mediana / p95) |
-|---|---|---|---|
-| Pierwsza: liczby słownie zamieniał model | 5/9 (56%) | 8/9 (89%) | 3,35 s / 5,2 s |
-| **Obecna: liczby zamienia kod, poprawki promptu** | **9/9 (100%)** | **9/9 (100%)** | 3,40 s / 4,1 s |
+| Wersja | Tryb | Adres | Liczba osób | Czas (mediana / p95) |
+|---|---|---|---|---|
+| Pierwsza: liczby słownie zamieniał model | na żywo | 5/9 | 8/9 | 3,35 s / 5,2 s |
+| Liczby zamienia kod, poprawki promptu | na żywo | 9/9 | 9/9 | 3,40 s / 4,1 s |
+| `victims` 0/1/2-5/6+/null, wycinanie samych fraz-halucynacji, zasada „dokąd wysłać pomoc” | cała rozmowa | 8/9 | 9/9 | 3,68 s / 4,8 s |
+| jw. | na żywo | 9/9 | 9/9 | 3,05 s / 4,2 s |
+| **Obecna:** + wykrywanie poprawki numeru, nowy przypadek `gaz_poprawka_numeru` | **cała rozmowa** (domyślny) | **9/10** | **10/10** | 3,58 s / 4,0 s |
+| **Obecna** | na żywo | **10/10** | **10/10** | 3,13 s / 4,4 s |
 
 Co poprawiło wynik:
 1. **Zamiana liczebników na cyfry w kodzie** (`precleaner.words_to_digits`). Model 4B mylił się przy liczbach słownie: „czterysta jeden” → 41, „sto dwadzieścia” → 20, „czternaście” → 13. Teraz dostaje już `401`, `120` i `14`, a prompt każe przepisywać cyfry bez zmian.
 2. **Słowa zamiast `null`.** Model wpisywał `"unknown"` w `address.value`. Kod zamienia takie słowa (`unknown`, `brak`, `nieznany`…) na `null`, a prompt tego zabrania.
 3. **Liczby przybliżone** („chyba z 6 osób”): zasada 6 z przykładem. Przykłady w prompcie celowo różnią się od przypadków w `data/eval`, żeby nie zawyżać wyniku.
+4. **Wycinanie samych fraz-halucynacji.** W sklejonej rozmowie nie ma kropek między fragmentami, a stara wersja wycinała „od halucynacji do końca zdania” i skasowała całe zgłoszenie (przypadek `halucynacje.json`). Teraz wycinana jest tylko fraza dopasowana wzorcem.
+5. **Zdanie zamiast adresu.** Model raz wpisał w adres całe zdanie („nie wiem gdzie jestem jakieś bloki…”). Kod przenosi „adres” dłuższy niż 6 słów do `detail`, a prompt mówi, że opis bez nazwy ulicy to nie adres.
+6. **Poprawka numeru w kodzie.** Na nowej rozmowie („grochowska 240 nie przepraszam 214”) model wziął 240, a kontrola cytatu dała `ok`, bo 240 naprawdę pada w rozmowie. Teraz kod podmienia numer na 214 i oznacza adres `do_sprawdzenia` (flaga `address_corrected`). Przypadek trafił do `data/eval` jako `gaz_poprawka_numeru.json`.
 
-**Czas.** Prawie cały przebieg to generowanie odpowiedzi: ok. 280 tokenów przy 72 tok/s, a wczytanie promptu (1300 tokenów) to 0,16 s. Mediana 3,4 s jest trochę powyżej celu 3 s. Opcje, jeśli to za wolno: krótszy `clean_text` (np. same fakty w punktach), rezygnacja z `missing` albo `detail`. Każda z nich zmienia kontrakt z basalem, więc wymaga decyzji. Przy rozmowie na żywo opóźnienie nie rośnie, bo fragmenty przychodzące w trakcie przebiegu są łączone.
+**Znany błąd w trybie całej rozmowy:** `zaginiecie.json`. Model konsekwentnie (różne ziarna) nie uznaje miejsca, gdzie ostatnio widziano osobę („ostatnio widziany w parku skaryszewskim”), za adres i zwraca `null`. W trybie na żywo, gdzie ten fragment przychodzi osobno, odpowiada dobrze. Nie dopisywałem kolejnych zasad pod jeden przypadek, żeby nie dopasowywać promptu do testu. Operator zobaczy wtedy brak adresu w zgłoszeniu.
+
+**Czas.** Prawie cały przebieg to generowanie odpowiedzi: ok. 280 tokenów przy 72 tok/s, a wczytanie promptu (1300 tokenów) to 0,16 s. Mediana 3–3,7 s jest trochę powyżej celu 3 s. Opcje, jeśli to za wolno: krótszy `clean_text` (np. same fakty w punktach), rezygnacja z `missing` albo `detail`. Każda z nich zmienia kontrakt z basalem, więc wymaga decyzji.
 
 **Jakość streszczeń** jest poprawna, ale model 4B czasem pisze niezgrabnie albo przekręca szczegóły. Przykład: w SMS-ie o zalanej piwnicy streszczenie mówi, że starsza pani „mieszka w piwnicy”. Pola, które liczy silnik reguł (adres, liczba osób), są chronione kontrolą cytatów, a streszczenie nie jest. Operator powinien je traktować jako podpowiedź.
 
-**Zbiór jest mały** (9 przypadków), więc 100% oznacza tylko, że znane trudności są obsłużone, a nie że model się nie myli. Kolejne przypadki warto dopisywać z prawdziwych nagrań demo.
+**Zbiór jest mały** (10 przypadków), więc wynik pokazuje tylko, że znane trudności są obsłużone, a nie że model się nie myli. Kolejne przypadki warto dopisywać z prawdziwych nagrań (`data/scripts/rozmowy_testowe.txt`).
 
 ## Ograniczenia i dalsze kroki
 
-- **Brak zapisu do backendu.** Następny krok: po każdym wyniku `POST /reports` (pierwszy raz) albo aktualizacja zgłoszenia, gdy backend dostanie odpowiedni endpoint.
+- **Brak zapisu do backendu.** `evaluate_payload` jest gotowe; następny krok to wysłanie go razem z wynikiem silnika reguł (`POST /incidents/{id}/evaluate`).
 - **Stan rozmów jest w pamięci procesu.** Restart gubi trwające rozmowy, ale transkrypcja zostaje w bazie (`transcript_chunks`), więc można ją odtworzyć.
 - **Brak rozróżnienia rozmówców.** Whisper go nie daje. Prompt każe traktować pytania jako dyspozytora, a odpowiedzi jako zgłaszającego.
 - **Lista halucynacji Whispera jest ręczna.** Nowe frazy dopisz do `HALLUCINATIONS` w `precleaner.py`.
-- **Silnik reguł** musi używać przedziałów `2-4` i `5+` zamiast `2–5` i `6+` z dokumentu (zapisane w `docs/DECISIONS.md`).

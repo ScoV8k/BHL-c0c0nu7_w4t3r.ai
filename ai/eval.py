@@ -2,9 +2,10 @@
 
   python -m ai.eval                       # model z CLEANER_MODEL (domyślnie qwen3:4b)
   python -m ai.eval --model gemma3:4b     # porównanie z innym modelem
+  python -m ai.eval --mode live           # fragment po fragmencie zamiast całej rozmowy
 
 Każdy plik .json: {"name", "source": "call"|"sms", "chunks": [...],
-                   "expected": {"address": "Długa 12" | null, "victims": "1"}}
+                   "expected": {"address": "Długa 12" | null, "victims": "0"|"1"|"2-5"|"6+"|null}}
 """
 import argparse
 import json
@@ -30,6 +31,8 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model")
     ap.add_argument("--dir", default=str(EVAL_DIR))
+    ap.add_argument("--mode", choices=["full", "live"], default="full",
+                    help="full: cała rozmowa naraz, jak z get_llm_input (domyślnie); live: fragment po fragmencie")
     args = ap.parse_args()
     logging.basicConfig(level=logging.WARNING, stream=sys.stderr)
 
@@ -39,13 +42,14 @@ def main() -> int:
     for f in files:
         case = json.loads(f.read_text(encoding="utf-8"))
         pipe = Pipeline(cleaner=cleaner)
-        if case.get("source") == "sms":
-            res = pipe.on_sms("+48000000000", " ".join(case["chunks"]))
+        if case.get("source") == "sms" or args.mode == "full":
+            # tak jak repo.get_llm_input: fragmenty sklejone spacją
+            res = pipe.on_transcript(1, " ".join(case["chunks"]), case.get("source", "call"), seq=len(case["chunks"]))
             latencies.append(res.meta.latency_ms)
         else:
             res = None
             for seq, text in enumerate(case["chunks"], start=1):
-                r = pipe.on_chunk(call_id=1, seq=seq, text=text)
+                r = pipe.on_chunk(incident_id=1, seq=seq, text=text)
                 if r is not None:
                     res = r
                     latencies.append(r.meta.latency_ms)
@@ -57,7 +61,7 @@ def main() -> int:
         rows.append((case["name"], res.fields.address.value, exp["address"], a_ok,
                      res.fields.victims.value, exp["victims"], v_ok, res.flags, res.summary))
 
-    print(f"Model: {cleaner.model}   przypadków: {len(files)}\n")
+    print(f"Model: {cleaner.model}   tryb: {args.mode}   przypadków: {len(files)}\n")
     for name, ag, ae, aok, vg, ve, vok, flags, summary in rows:
         print(f"{'OK ' if aok and vok else 'ŹLE'} {name}")
         print(f"     adres: {ag!r} (oczekiwano {ae!r}) {'✓' if aok else '✗'}")
