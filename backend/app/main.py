@@ -84,6 +84,11 @@ async def _expire_loop(interval):
 
 @contextlib.asynccontextmanager
 async def lifespan(app: FastAPI):
+    if auth.dev_mode():
+        print("UWAGA: tryb deweloperski, brak BHL_OPERATOR_TOKEN i BHL_AGENT_TOKEN. API jest otwarte, a zgoda, source "
+              "i actor pochodzą z ciała żądania. Przed demo na wspólnej sieci ustaw oba tokeny.", file=sys.stderr)
+    else:
+        print("Tryb zabezpieczony: wymagane X-Role i X-Token (operator|agent).", file=sys.stderr)
     task = None
     if expire_loop_enabled():                                   # BHL_EXPIRE_LOOP=0 wyłącza (testy); BHL_EXPIRE_INTERVAL w s
         task = asyncio.create_task(_expire_loop(float(os.environ.get("BHL_EXPIRE_INTERVAL", "30"))))

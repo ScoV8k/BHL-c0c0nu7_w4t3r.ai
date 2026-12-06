@@ -192,3 +192,30 @@ def test_websocket_requires_credentials_when_secured(client, secured):
 def test_websocket_open_in_dev_mode(client):
     with client.websocket_connect("/ws"):
         pass
+
+
+# ---- R4: ostrzeżenie o trybie deweloperskim
+def test_startup_warns_in_dev_mode(client, capsys):
+    with client:
+        pass
+    assert "tryb deweloperski" in capsys.readouterr().err
+
+
+def test_startup_does_not_warn_when_secured(client, secured, capsys):
+    with client:
+        pass
+    err = capsys.readouterr().err
+    assert "tryb deweloperski" not in err and "zabezpieczony" in err
+
+
+def test_whisper_sends_agent_token_when_configured(client, secured, monkeypatch):
+    import importlib.util, pathlib
+    path = pathlib.Path(__file__).resolve().parents[2] / "whisper" / "transcribe_to_db.py"
+    spec = importlib.util.spec_from_file_location("t2db", path); mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+    monkeypatch.setenv("BHL_AGENT_TOKEN", "ag-secret")
+    assert mod.auth_headers() == {"X-Role": "agent", "X-Token": "ag-secret"}
+    client.headers.update(mod.auth_headers())
+    incident_id, text = mod.send(client, ["Woda w piwnicy."], "x.wav")
+    assert text == "Woda w piwnicy."
+    monkeypatch.delenv("BHL_AGENT_TOKEN"); monkeypatch.setenv("BHL_AGENT_TOKEN", "")
+    assert mod.auth_headers() == {}

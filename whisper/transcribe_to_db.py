@@ -1,6 +1,7 @@
 """Transkrybuje plik audio Whisperem i wysyła wynik do API (POST /ingest/transcript), czyli jedyną ścieżką zapisu.
 Użycie: python whisper/transcribe_to_db.py "data/audio/Test whisper.m4a"
 Wymaga działającego API (serwer uvicorn z aplikacją FastAPI). Adres: zmienna BHL_API (domyślnie http://127.0.0.1:8000).
+Gdy API działa z tokenami, ustaw BHL_AGENT_TOKEN: skrypt wyśle go jako X-Role: agent / X-Token.
 Tworzy zgłoszenie (status 'nowe') i fragmenty transkrypcji, jeden na segment Whispera.
 Cała rozmowa jest transkrybowana po zakończeniu; potem LLM czyszczący czyta GET /incidents/{id}/llm_input."""
 import argparse, os, pathlib, sys
@@ -8,6 +9,11 @@ import httpx
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 API = os.environ.get("BHL_API", "http://127.0.0.1:8000").rstrip("/")
+
+
+def auth_headers():
+    token = os.environ.get("BHL_AGENT_TOKEN")
+    return {"X-Role": "agent", "X-Token": token} if token else {}
 
 
 def send(api, texts, audio):
@@ -38,7 +44,7 @@ def main():
     texts = [s.text.strip() for s in segments if s.text.strip()]
     if not texts:
         sys.exit("Whisper nie rozpoznał mowy w pliku")
-    with httpx.Client(base_url=API, timeout=30) as api:
+    with httpx.Client(base_url=API, timeout=30, headers=auth_headers()) as api:
         incident_id, transcript = send(api, texts, audio)
     print(f"incident_id={incident_id} fragmentów={len(texts)} czas_audio={info.duration:.1f}s")
     print(transcript)
