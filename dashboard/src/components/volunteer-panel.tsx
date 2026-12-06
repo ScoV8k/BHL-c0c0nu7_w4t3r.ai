@@ -2,7 +2,7 @@ import * as React from "react"
 import { XIcon } from "lucide-react"
 
 import { LiveDot } from "@/components/live-dot"
-import { SmsComposer, TASK_COMMANDS } from "@/components/sms-composer"
+import { PhoneSms, SMS_CONTACT, TASK_COMMANDS } from "@/components/phone-sms"
 import { QUESTIONS } from "@/sms/quiz"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -46,42 +46,6 @@ function Field({
   )
 }
 
-function SmsThread({ v }: { v: Volunteer }) {
-  const ref = React.useRef<HTMLOListElement>(null)
-  const n = v.sms.length
-  React.useEffect(() => {
-    ref.current?.scrollTo({ top: ref.current.scrollHeight, behavior: "smooth" })
-  }, [n])
-  if (n === 0) return <p className="flex-1 px-5 py-3 text-sm text-muted-foreground">Brak SMS-ów. Napisz poniżej jako ten wolontariusz.</p>
-  return (
-    // Wygaszenie u góry: przewinięta wiadomość znika łagodnie zamiast wchodzić pod nagłówek.
-    <ol
-      ref={ref}
-      className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-5 py-3 [mask-image:linear-gradient(to_bottom,transparent,black_16px)]"
-    >
-      {v.sms.map((m, i) => {
-        const mine = m.from === "wolontariusz"
-        return (
-          <li key={i} className={cn("flex max-w-[85%] flex-col gap-0.5", mine ? "self-end items-end" : "self-start")}>
-            <span
-              className={cn(
-                "rounded-2xl px-3 py-1.5 text-sm",
-                mine ? "rounded-br-sm bg-primary text-primary-foreground" : "rounded-bl-sm bg-muted",
-                i === n - 1 && "value-flash",
-              )}
-            >
-              {m.text}
-            </span>
-            <span className="text-[10px] text-muted-foreground tabular-nums">
-              {mine ? v.name : "System"} · {m.at}
-            </span>
-          </li>
-        )
-      })}
-    </ol>
-  )
-}
-
 export function VolunteerPanel({
   v,
   task,
@@ -94,7 +58,7 @@ export function VolunteerPanel({
   onSend: (text: string) => void
 }) {
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex h-full flex-col overflow-y-auto">
       <header className="flex flex-col gap-1.5 border-b px-5 pt-4 pb-3">
         <div className="flex items-center gap-2">
           <h2 className="text-lg font-semibold">{v.name}</h2>
@@ -148,15 +112,16 @@ export function VolunteerPanel({
           Pola z quizu wynikają z reguł; rejon i uwagi z odpowiedzi otwartej (LLM).
         </p>
       </section>
-      <h3 className="shrink-0 px-5 pt-3 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-        Historia SMS
-      </h3>
-      <SmsThread v={v} />
-      <SmsComposer
-        onSend={onSend}
-        quick={quickReplies(v)}
-        hint={v.regStep != null ? "Odpowiedz jako wolontariusz (np. TAK, A, B D)" : `Napisz SMS jako ${v.name}`}
-      />
+      <div className="flex shrink-0 justify-center px-5 py-4">
+        <PhoneSms
+          className="h-[600px] min-h-0"
+          contact={SMS_CONTACT}
+          messages={v.sms.map((m) => ({ mine: m.from === "wolontariusz", text: m.text, at: m.at }))}
+          onSend={onSend}
+          quick={quickReplies(v)}
+          placeholder={v.regStep != null ? "odpowiedz, np. TAK, A, B D" : "SMS"}
+        />
+      </div>
     </div>
   )
 }
