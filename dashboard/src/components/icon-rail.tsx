@@ -1,7 +1,9 @@
 import * as React from "react"
 import {
   BoxesIcon,
-  LayoutDashboardIcon,
+  ChartColumnIcon,
+  MapIcon,
+  TableIcon,
   MessageSquareIcon,
   Settings2Icon,
   SirenIcon,
@@ -12,23 +14,31 @@ import { SettingsDialog } from "@/components/settings-dialog"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 
-// Na razie działa tylko widok "Zgłoszenia"; reszta to miejsce na kolejne widoki.
-const ITEMS = [
-  { label: "Zgłoszenia", icon: LayoutDashboardIcon, active: true },
-  { label: "Wolontariusze", icon: UsersIcon },
-  { label: "Zasoby i jednostki", icon: BoxesIcon },
-  { label: "SMS", icon: MessageSquareIcon },
+export type View = "zgloszenia" | "mapa" | "kpi"
+
+const VIEWS: { view: View; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  { view: "zgloszenia", label: "Zgłoszenia", icon: TableIcon },
+  { view: "mapa", label: "Mapa", icon: MapIcon },
+  { view: "kpi", label: "Najważniejsze KPI", icon: ChartColumnIcon },
+]
+// Miejsce na kolejne widoki (jeszcze nie działają).
+const LATER = [
+  { label: "Wolontariusze (wkrótce)", icon: UsersIcon },
+  { label: "Zasoby i jednostki (wkrótce)", icon: BoxesIcon },
+  { label: "SMS (wkrótce)", icon: MessageSquareIcon },
 ]
 
 function RailButton({
   label,
   icon: Icon,
   active,
+  disabled,
   onClick,
 }: {
   label: string
   icon: React.ComponentType<{ className?: string }>
   active?: boolean
+  disabled?: boolean
   onClick?: () => void
 }) {
   return (
@@ -38,9 +48,11 @@ function RailButton({
           type="button"
           aria-label={label}
           aria-current={active ? "page" : undefined}
-          onClick={onClick}
+          onClick={disabled ? undefined : onClick}
+          aria-disabled={disabled || undefined}
           className={cn(
             "relative flex h-14 w-full items-center justify-center text-muted-foreground transition-colors hover:text-foreground",
+            disabled && "cursor-default opacity-40 hover:text-muted-foreground",
             active && "bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-400 before:absolute before:inset-y-0 before:left-0 before:w-1 before:bg-red-600",
           )}
         >
@@ -52,7 +64,7 @@ function RailButton({
   )
 }
 
-export function IconRail() {
+export function IconRail({ view, onViewChange }: { view: View; onViewChange: (v: View) => void }) {
   const [settingsOpen, setSettingsOpen] = React.useState(false)
 
   return (
@@ -66,8 +78,18 @@ export function IconRail() {
         </span>
       </div>
       <div className="flex flex-col gap-2">
-        {ITEMS.map((item) => (
-          <RailButton key={item.label} {...item} />
+        {VIEWS.map((v) => (
+          <RailButton
+            key={v.view}
+            label={v.label}
+            icon={v.icon}
+            active={view === v.view}
+            onClick={() => onViewChange(v.view)}
+          />
+        ))}
+        <div className="mx-4 my-1 border-t" />
+        {LATER.map((item) => (
+          <RailButton key={item.label} {...item} disabled />
         ))}
       </div>
       <div className="mt-auto">
