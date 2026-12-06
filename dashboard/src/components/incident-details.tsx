@@ -178,6 +178,18 @@ export function IncidentDetails({
 
   return (
     <div className="flex flex-col gap-4">
+      {incident.problem && (
+        // SMS PROBLEM: zgłoszenie wraca do operatora (Word), wolontariusze wstrzymani.
+        <div className="flex flex-col gap-2 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200">
+          <p className="flex items-center gap-2 font-semibold">
+            <AlertTriangleIcon className="size-4" aria-hidden="true" /> Wolontariusz zgłosił PROBLEM
+          </p>
+          <p>{incident.problem}. Wolontariusze wstrzymani, decyzja należy do operatora.</p>
+          <Button size="sm" variant="outline" className="self-start" onClick={() => onChange({ problem: undefined })}>
+            <CheckIcon /> Przyjąłem, zajmuję się
+          </Button>
+        </div>
+      )}
       {incident.callActive && <LiveTranscript incident={incident} />}
       <section className="flex flex-col gap-1">
         <SectionLabel>Streszczenie (LLM)</SectionLabel>

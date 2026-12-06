@@ -22,7 +22,8 @@ export type Volunteer = {
   lat: number | null
   lon: number | null
   sms: Sms[]
-  registering?: boolean // rejestracja SMS trwa
+  // Rejestracja SMS w toku: 0 = czeka na zgodę, 1..6 = pytanie quizu, 7 = pytanie otwarte. null = zakończona.
+  regStep: number | null
 }
 
 export const VOLUNTEER_STATUS_LABEL: Record<VolunteerStatus, string> = {
@@ -74,5 +75,6 @@ export const VOLUNTEERS: Volunteer[] = SEED.map(
     lat,
     lon,
     sms: [], // historia rejestracji sprzed demo nie jest w danych przykładowych
+    regStep: null,
   }),
 )

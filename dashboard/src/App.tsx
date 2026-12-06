@@ -1,5 +1,5 @@
 import * as React from "react"
-import { SearchIcon, UserPlusIcon } from "lucide-react"
+import { MessageSquarePlusIcon, PlayIcon, SearchIcon } from "lucide-react"
 
 import { DemoControls } from "@/components/demo-controls"
 import { IconRail, type View } from "@/components/icon-rail"
@@ -14,9 +14,10 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { VolunteerPanel } from "@/components/volunteer-panel"
 import { VolunteerTable } from "@/components/volunteer-table"
-import { VOLUNTEERS } from "@/data/volunteers"
 import { tasksByVolunteer } from "@/lib/volunteer-tasks"
-import { useRegistrationSimulator } from "@/sim/use-registration-simulator"
+import { useRegistrationScript } from "@/sim/use-registration-simulator"
+import { useVolunteers } from "@/sms/use-volunteers"
+import { NewNumberPanel } from "@/components/new-number-panel"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { INCIDENTS, UNITS } from "@/data/incidents"
 import { applyFilters, DEFAULT_FILTERS, type IncidentFilters } from "@/lib/incident-filters"
@@ -48,6 +49,7 @@ export default function App() {
     units,
     firstId: Math.max(...INCIDENTS.map((i) => i.id)) + 1,
     onStart: setSelectedId,
+    onEnd: (id) => vol.notify(id),
   })
   // Pola operatora (overrides) nakładane na wersję AI: AI ich nie nadpisze.
   const incidents = React.useMemo(
@@ -66,14 +68,22 @@ export default function App() {
     [],
   )
   const selected = incidents.find((i) => i.id === selectedId) ?? null
+  // Najświeższe zgłoszenia dla obsługi SMS (wywoływanej z zegarów i zdarzeń, poza renderem).
+  const incidentsRef = React.useRef(incidents)
+  React.useEffect(() => {
+    incidentsRef.current = incidents
+  }, [incidents])
 
-  // Wolontariusze: dane przykładowe + rejestracje z symulatora SMS (docelowo: /ws).
-  const [selectedVolunteerId, setSelectedVolunteerId] = React.useState<number | null>(null)
-  const reg = useRegistrationSimulator({
-    firstId: VOLUNTEERS.length + 1,
-    onStart: setSelectedVolunteerId,
+  // Wolontariusze i kanał SMS: wpisywane ręcznie albo ze skryptu (plan B), te same reguły.
+  // "new" = panel nowego numeru (jeszcze bez profilu).
+  const [selectedVolunteerId, setSelectedVolunteerId] = React.useState<number | "new" | null>(null)
+  const vol = useVolunteers({ incidentsRef, updateIncident })
+  const volunteers = vol.volunteers
+  const playRegistration = useRegistrationScript((id, text) => {
+    const r = vol.sendSms(id, text)
+    if (id == null && r.id != null) setSelectedVolunteerId(r.id)
+    return r.id
   })
-  const volunteers = React.useMemo(() => [...reg.registered, ...VOLUNTEERS], [reg.registered])
   const tasks = React.useMemo(() => tasksByVolunteer(incidents), [incidents])
   const [volunteerQuery, setVolunteerQuery] = React.useState("")
   const visibleVolunteers = React.useMemo(() => {
@@ -85,7 +95,8 @@ export default function App() {
   }, [volunteers, volunteerQuery])
   const selectedVolunteer = volunteers.find((v) => v.id === selectedVolunteerId) ?? null
 
-  const showPanel = view === "wolontariusze" ? selectedVolunteer != null : selected != null
+  const showPanel =
+    view === "wolontariusze" ? selectedVolunteer != null || selectedVolunteerId === "new" : selected != null
 
   return (
     <ThemeProvider>
@@ -97,9 +108,19 @@ export default function App() {
               <div className="flex items-center justify-between gap-4">
                 <h1 className="text-2xl font-semibold">{TITLE[view]}</h1>
                 {view === "wolontariusze" ? (
-                  <Button size="sm" onClick={reg.start}>
-                    <UserPlusIcon /> Symuluj rejestrację
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    <Button size="sm" onClick={() => setSelectedVolunteerId("new")}>
+                      <MessageSquarePlusIcon /> SMS z nowego numeru
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={playRegistration}
+                      title="Plan B: odtwarza gotową rejestrację (te same reguły co ręczne SMS-y)"
+                    >
+                      <PlayIcon /> Odtwórz rejestrację
+                    </Button>
+                  </div>
                 ) : (
                   <DemoControls
                     scenes={sim.scenes}
@@ -140,7 +161,7 @@ export default function App() {
                 <VolunteerTable
                   volunteers={visibleVolunteers}
                   tasks={tasks}
-                  selectedId={selectedVolunteerId}
+                  selectedId={typeof selectedVolunteerId === "number" ? selectedVolunteerId : null}
                   onSelect={setSelectedVolunteerId}
                   compact={showPanel}
                 />
@@ -169,12 +190,22 @@ export default function App() {
                 </div>
               )}
             </main>
+            {showPanel && view === "wolontariusze" && selectedVolunteerId === "new" && (
+              <aside className="w-[440px] shrink-0 border-l">
+                <NewNumberPanel
+                  onSend={(text) => vol.sendSms(null, text)}
+                  onRegistered={setSelectedVolunteerId}
+                  onClose={() => setSelectedVolunteerId(null)}
+                />
+              </aside>
+            )}
             {showPanel && view === "wolontariusze" && selectedVolunteer && (
               <aside className="w-[440px] shrink-0 border-l">
                 <VolunteerPanel
                   key={selectedVolunteer.id}
                   v={selectedVolunteer}
                   task={tasks.get(selectedVolunteer.name)}
+                  onSend={(text) => vol.sendSms(selectedVolunteer.id, text)}
                   onClose={() => setSelectedVolunteerId(null)}
                 />
               </aside>

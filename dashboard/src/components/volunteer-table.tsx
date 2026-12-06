@@ -56,7 +56,7 @@ export function VolunteerTable({
         cell: ({ row: { original: v } }) => (
           <div className="flex flex-col">
             <span className="inline-flex items-center gap-1.5 font-medium whitespace-nowrap">
-              {v.name} {v.registering && <LiveDot />}
+              {v.name} {v.regStep != null && <LiveDot />}
             </span>
             <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">{v.phone}</span>
           </div>

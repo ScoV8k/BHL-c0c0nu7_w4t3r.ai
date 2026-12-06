@@ -80,6 +80,7 @@ export type Incident = {
   callActive?: boolean
   transcriptAt?: string[] // godzina każdego fragmentu (transcript_chunks.czas)
   located?: boolean // false = adres jeszcze nieustalony (bez pinezki na mapie)
+  problem?: string // SMS PROBLEM od wolontariusza: zgłoszenie wraca do kolejki operatora
 }
 
 export type UnitType = "karetka" | "straz" | "policja"
@@ -234,7 +235,7 @@ export const INCIDENTS: Incident[] = [
     skillsRequired: ["pierwsza pomoc"],
     volunteers: [
       { volunteer: "Anna K.", skills: ["pierwsza pomoc"], distanceKm: 0.6, status: "zgoda" },
-      { volunteer: "Piotr W.", skills: ["pierwsza pomoc", "samochód"], distanceKm: 1.1, status: "powiadomiony" },
+      { volunteer: "Piotr W.", skills: ["pierwsza pomoc", "samochód"], distanceKm: 1.1, status: "odmowa" },
     ],
     volunteersPaused: false,
     unitsApproved: false,

@@ -2,6 +2,7 @@ import * as React from "react"
 import { XIcon } from "lucide-react"
 
 import { LiveDot } from "@/components/live-dot"
+import { SmsComposer } from "@/components/sms-composer"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ASSIGNMENT_LABEL } from "@/data/incidents"
@@ -44,7 +45,7 @@ function SmsThread({ v }: { v: Volunteer }) {
   React.useEffect(() => {
     ref.current?.scrollTo({ top: ref.current.scrollHeight, behavior: "smooth" })
   }, [n])
-  if (n === 0) return <p className="text-sm text-muted-foreground">Brak SMS-ów w danych przykładowych.</p>
+  if (n === 0) return <p className="text-sm text-muted-foreground">Brak SMS-ów. Napisz poniżej jako ten wolontariusz.</p>
   return (
     <ol ref={ref} className="flex max-h-[340px] flex-col gap-2 overflow-y-auto pr-1">
       {v.sms.map((m, i) => {
@@ -55,7 +56,7 @@ function SmsThread({ v }: { v: Volunteer }) {
               className={cn(
                 "rounded-2xl px-3 py-1.5 text-sm",
                 mine ? "rounded-br-sm bg-primary text-primary-foreground" : "rounded-bl-sm bg-muted",
-                i === n - 1 && v.registering && "ring-2 ring-amber-400",
+                i === n - 1 && "value-flash",
               )}
             >
               {m.text}
@@ -70,7 +71,17 @@ function SmsThread({ v }: { v: Volunteer }) {
   )
 }
 
-export function VolunteerPanel({ v, task, onClose }: { v: Volunteer; task?: VolunteerTask; onClose: () => void }) {
+export function VolunteerPanel({
+  v,
+  task,
+  onClose,
+  onSend,
+}: {
+  v: Volunteer
+  task?: VolunteerTask
+  onClose: () => void
+  onSend: (text: string) => void
+}) {
   return (
     <div className="flex h-full flex-col">
       <header className="flex flex-col gap-1.5 border-b px-5 pt-4 pb-3">
@@ -79,7 +90,7 @@ export function VolunteerPanel({ v, task, onClose }: { v: Volunteer; task?: Volu
           <span className={cn("rounded px-1.5 py-0.5 text-xs font-medium", STATUS_CLASS[v.status])}>
             {VOLUNTEER_STATUS_LABEL[v.status]}
           </span>
-          {v.registering && (
+          {v.regStep != null && (
             <span className="inline-flex items-center gap-1.5 text-xs font-medium text-red-700 dark:text-red-400">
               <LiveDot /> rejestracja SMS
             </span>
@@ -120,6 +131,10 @@ export function VolunteerPanel({ v, task, onClose }: { v: Volunteer; task?: Volu
           <SmsThread v={v} />
         </section>
       </div>
+      <SmsComposer
+        onSend={onSend}
+        hint={v.regStep != null ? "Odpowiedz jako wolontariusz (np. TAK, A, B D)" : `Napisz SMS jako ${v.name}`}
+      />
     </div>
   )
 }

@@ -2,7 +2,7 @@
 // (fragment → po chwili ocena). Po podłączeniu /ws te same zmiany przyjdą z serwera.
 import * as React from "react"
 
-import type { Assignment, Field, Incident, Priority, Scenario, Unit } from "@/data/incidents"
+import type { Field, Incident, Priority, Unit } from "@/data/incidents"
 import { evaluate } from "@/sim/rules"
 import { SCENES, type Scene } from "@/sim/scenes"
 
@@ -12,20 +12,17 @@ const RANK: Record<Priority, number> = { P1: 0, P2: 1, P3: 2, P4: 3 }
 const now = () => new Date().toTimeString().slice(0, 5)
 const ai = <T,>(value: T): Field<T> => ({ value, source: "ai", at: now(), author: "AI" })
 
-// Wolontariusz dobrany przez system (w prawdziwym systemie: ranking po odległości i umiejętnościach).
-const VOLUNTEER_FOR: Partial<Record<Scenario, Assignment>> = {
-  1: { volunteer: "Marta G.", skills: ["sprzątanie", "noszenie"], distanceKm: 0.8, status: "powiadomiony" },
-  2: { volunteer: "Anna K.", skills: ["pierwsza pomoc"], distanceKm: 0.5, status: "powiadomiony" },
-}
 
 export function useCallSimulator({
   units,
   firstId,
   onStart,
+  onEnd,
 }: {
   units: Unit[]
   firstId: number
   onStart: (id: number) => void
+  onEnd: (id: number) => void // koniec rozmowy: tu startuje dobór wolontariusza (notify_volunteers)
 }) {
   const [calls, setCalls] = React.useState<Incident[]>([])
   const unitsRef = React.useRef(units)
@@ -109,18 +106,8 @@ export function useCallSimulator({
 
     // 3. Koniec rozmowy: zgłoszenie OCENIONE; scenariusze z wolontariuszami startują automatycznie.
     const end = 800 + scene.steps.length * CHUNK_EVERY_MS
-    later(end, () =>
-      update(id, (i) => {
-        const v = VOLUNTEER_FOR[i.scenario.value]
-        return { ...i, callActive: false, status: "ocenione", volunteers: v ? [v] : [] }
-      }),
-    )
-    later(end + 4000, () =>
-      update(id, (i) => ({
-        ...i,
-        volunteers: i.volunteers.map((a) => (a.status === "powiadomiony" ? { ...a, status: "zgoda" } : a)),
-      })),
-    )
+    later(end, () => update(id, (i) => ({ ...i, callActive: false, status: "ocenione" })))
+    later(end + 600, () => onEnd(id))
   }
 
   return { calls, start, scenes: SCENES }

@@ -187,7 +187,20 @@ export function IncidentTable({
         id: "status",
         header: "Status",
         accessorFn: (i) => ALL_STATUSES.indexOf(i.status),
-        cell: ({ row }) => <span className="whitespace-nowrap">{STATUS_LABEL[row.original.status]}</span>,
+        cell: ({ row }) => (
+          // PROBLEM pod statusem: kolumna nie poszerza się (wiersz i tak ma dwie linie)
+          <span className="inline-flex flex-col items-start gap-0.5 whitespace-nowrap">
+            {STATUS_LABEL[row.original.status]}
+            {row.original.problem && (
+              <span
+                className="rounded bg-red-600 px-1.5 text-[10px] leading-4 font-bold text-white"
+                title={row.original.problem}
+              >
+                PROBLEM
+              </span>
+            )}
+          </span>
+        ),
       },
       {
         id: "incident",
