@@ -289,6 +289,17 @@ albo z CLI: `python -m ai.cli --incident 7 --basal`.
 - **Błąd basala** (serwer nie działa, zły format) nie zatrzymuje potoku: `labels = {}`, flaga `basal_error`, adres i liczba osób z cleanera idą dalej.
 - **Dwa źródła liczby osób:** `fields.victims` (cleaner, z cytatem) i etykieta `poszkodowani` (basal, z pewnością). Potok niczego nie wybiera, tylko przy różnicy dodaje flagę `victims_basal_mismatch`. Którą wartość brać, rozstrzyga silnik reguł (decyzja zespołu).
 
+**Pomiar cleaner + basal** (6.12.2026, M4 Pro 24 GB, `qwen3:4b` + `basal-omni-1.0-mini-MLX` jednocześnie w pamięci, 18 rozmów: 10 z `data/eval` i R1–R8 zespołu, tryb całej rozmowy):
+
+| Krok | Mediana | Max |
+|---|---|---|
+| Cleaner | 4,1 s | 5,9 s |
+| Basal | 1,4 s | 3,1 s (pierwsze zapytanie po starcie) |
+| Razem | 5,6 s | 7,3 s |
+
+- Rodzaj zdarzenia trafny w 16/18. Rozmowa R6 (zatrzymanie krążenia po wyciągnięciu z wody) dostała `inne` z pewnością 0,59, czyli pójdzie do sprawdzenia. Wyciek gazu to `inne`, bo w `KINDS` nie ma osobnej kategorii.
+- **Liczba osób: cleaner i basal różnią się w 9/18 rozmów.** Basal odpowiada na pytanie o *rannych*, więc osoby zagrożone, ale nieranne, liczy jako `0`, i to z pewnością 0,99: 6 osób odciętych przez pożar, matka z synem odcięci przez wodę, zaginiony senior, mężczyzna w zalanym aucie. Cleaner liczy osoby ranne, chore *lub w zagrożeniu*. W R4 i R7 (nikt nie jest zagrożony) rację ma basal. To dwie różne miary; zespół musi ustalić, której potrzebują reguły.
+
 ## Prompt (`prompts/cleaner_pl.md`)
 
 Prompt systemowy jest po polsku i ma 8 zasad oraz jeden przykład. Najważniejsze zasady:
