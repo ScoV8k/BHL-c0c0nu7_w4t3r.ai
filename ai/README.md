@@ -14,7 +14,7 @@ Wymagania z dokumentu, które spełnia:
 | Wymaganie | Gdzie |
 |---|---|
 | „streszczenie rozmowy i pola: adres, liczby osób” | `CleanerOutput.summary`, `address`, `victims` |
-| Oś `poszkodowani` nadaje „LLM czyszczący lub basal-omni” | `fields.victims` |
+| Oś `injured_people` nadaje „LLM czyszczący lub basal-omni” | `fields.victims` |
 | Etykiety „przeliczane przy każdym nowym fragmencie transkrypcji” | tryb na żywo: `Pipeline.on_chunk` uruchamia przebieg po każdym fragmencie |
 | Rozmowa transkrybowana w całości po zakończeniu (decyzja zespołu, `claude_database.md`) | `Pipeline.on_transcript`, `backend_io.clean_incident` |
 | Wejście z Whispera lub z SMS-a obywatela | `on_transcript`, `on_chunk`, `on_sms` |
@@ -209,7 +209,7 @@ Ten schemat (`CleanerOutput.model_json_schema()`) jest przekazywany Ollamie jako
 | `address_corrected` | Zgłaszający poprawił numer („240, nie, przepraszam, 214”), a model wziął stary; kod podmienił numer na poprawiony | operator powinien potwierdzić (status `do_sprawdzenia`) |
 | `address_uncertain` | Zgłaszający poprawiał się przy adresie („na grochowskiej, to znaczy na puławskiej, nie, na grochowskiej 114”): znacznik poprawki w odległości do 6 słów od nazwy ulicy lub numeru z adresu. Adres zostaje, jaki podał model | operator powinien potwierdzić (status `do_sprawdzenia`) |
 | `basal_error` | Klasyfikator rzucił wyjątek (np. `basal-serve` nie działa) | `labels = {}`, potok działa dalej |
-| `victims_basal_mismatch` | Liczba osób z cleanera (`fields.victims`) różni się od etykiety basala `poszkodowani` | silnik reguł wybiera źródło; warto pokazać operatorowi |
+| `victims_basal_mismatch` | Liczba osób z cleanera (`fields.victims`) różni się od etykiety basala `injured_people` | silnik reguł wybiera źródło; warto pokazać operatorowi |
 
 ## Scalanie pól (`state.merge_fields`)
 
@@ -278,6 +278,7 @@ albo z CLI: `python -m ai.cli --incident 7 --basal`.
 - **Nazwy bez tłumaczenia.** Basal zwraca angielskie osie i wartości (`event_type: medical`, `life_danger`, `critical_time`, `injured_people`, `safe_for_volunteers`, `hands_demand: low/high`), czyli dokładnie słownik backendu (`backend/config/labels.yaml`, `LABEL_AXES`, `KINDS`). Adapter przekazuje je bez zmian, razem z `probabilities`. Nieznana oś jest pomijana z ostrzeżeniem w logu. Polskie nazwy (`rodzaj_zdarzenia`, `medyczne`…) backend odrzuca (422).
 
 - **Błąd basala** (serwer nie działa, zły format) nie zatrzymuje potoku: `labels = {}`, flaga `basal_error`, adres i liczba osób z cleanera idą dalej.
+- **Dwa źródła liczby osób:** `fields.victims` (cleaner, z cytatem) i etykieta `injured_people` (basal, z pewnością). Potok niczego nie wybiera, tylko przy różnicy dodaje flagę `victims_basal_mismatch`. Którą wartość brać, rozstrzyga silnik reguł (decyzja zespołu).
 - **Dwa źródła liczby osób:** `fields.victims` (cleaner, z cytatem) i etykieta `injured_people` (basal, z pewnością). Potok niczego nie wybiera, tylko przy różnicy dodaje flagę `victims_basal_mismatch`. Którą wartość brać, rozstrzyga silnik reguł (decyzja zespołu).
 
 **Pomiar cleaner + basal** (6.12.2026, M4 Pro 24 GB, `qwen3:4b` + `basal-omni-1.0-mini-MLX` jednocześnie w pamięci, 18 rozmów: 10 z `data/eval` i R1–R8 zespołu, tryb całej rozmowy):

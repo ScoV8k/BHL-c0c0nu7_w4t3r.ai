@@ -19,13 +19,13 @@ export const ALL_STATUSES: IncidentStatus[] = [
   "anulowane",
 ]
 export const ALL_KINDS: EventKind[] = [
-  "medyczne",
-  "wypadek",
-  "pozar",
-  "zaginiecie",
-  "skutki_zywiolu",
-  "pomoc_codzienna",
-  "inne",
+  "medical",
+  "accident",
+  "fire",
+  "missing_person",
+  "aftermath_of_natural_disaster",
+  "daily_help",
+  "other",
 ]
 export const ALL_SCENARIOS: Scenario[] = [1, 2, 3, 4]
 

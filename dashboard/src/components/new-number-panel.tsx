@@ -12,14 +12,14 @@ export function NewNumberPanel({
   onRegistered,
   onClose,
 }: {
-  onSend: (text: string) => { id: number | null; replies: string[] }
+  onSend: (text: string) => { id: number | null; replies: string[] } | Promise<{ id: number | null; replies: string[] }>
   onRegistered: (id: number) => void
   onClose: () => void
 }) {
   const [thread, setThread] = React.useState<Sms[]>([])
   const time = () => new Date().toTimeString().slice(0, 8)
-  const send = (text: string) => {
-    const r = onSend(text)
+  const send = async (text: string) => {
+    const r = await onSend(text)
     if (r.id != null) return onRegistered(r.id) // profil powstał: dalej rozmowa w jego panelu
     setThread((t) => [
       ...t,

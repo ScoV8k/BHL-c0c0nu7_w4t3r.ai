@@ -5,6 +5,7 @@ import { PriorityBadge } from "@/components/priority-badge"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { LiveDot } from "@/components/live-dot"
+import { AwaitingAi } from "@/components/awaiting-ai"
 import { useFlash } from "@/lib/use-flash"
 import { SCENARIO_LABEL, STATUS_LABEL, type Incident } from "@/data/incidents"
 import { cn } from "@/lib/utils"
@@ -25,11 +26,15 @@ export function IncidentPanel({
       <header className="flex flex-col gap-1.5 border-b px-5 pt-4 pb-3">
         <div className="flex items-center gap-2">
           <h2 className="text-lg font-semibold tabular-nums">#{incident.id}</h2>
-          <PriorityBadge
-            key={incident.priority.value}
-            priority={incident.priority.value}
-            className={cn(priorityFlash && "ring-2 ring-amber-400 ring-offset-1")}
-          />
+          {incident.awaitingAi && incident.priority.source !== "operator" ? (
+            <AwaitingAi />
+          ) : (
+            <PriorityBadge
+              key={incident.priority.value}
+              priority={incident.priority.value}
+              className={cn(priorityFlash && "ring-2 ring-amber-400 ring-offset-1")}
+            />
+          )}
           <span className="text-sm text-muted-foreground">
             {STATUS_LABEL[incident.status]} · {incident.time}
           </span>
@@ -52,9 +57,11 @@ export function IncidentPanel({
         <p className="font-medium">{incident.short}</p>
         <div className="flex items-center justify-between gap-2">
           <p className="truncate text-sm text-muted-foreground">{incident.address}</p>
-          <Badge variant="outline" className={cn("shrink-0", scenarioFlash && "ring-2 ring-amber-400")}>
-            {SCENARIO_LABEL[incident.scenario.value]}
-          </Badge>
+          {!(incident.awaitingAi && incident.scenario.source !== "operator") && (
+            <Badge variant="outline" className={cn("shrink-0", scenarioFlash && "ring-2 ring-amber-400")}>
+              {SCENARIO_LABEL[incident.scenario.value]}
+            </Badge>
+          )}
         </div>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">

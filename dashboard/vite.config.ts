@@ -6,6 +6,12 @@ import { defineConfig } from 'vite'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  // Backend (FastAPI, uvicorn na :8000) nie ma CORS, więc dashboard woła go przez /api na tym samym porcie.
+  server: {
+    proxy: {
+      '/api': { target: 'http://localhost:8000', rewrite: (p) => p.replace(/^\/api/, ''), ws: true },
+    },
+  },
   resolve: {
     alias: {
       '@': path.resolve(import.meta.dirname, './src'),

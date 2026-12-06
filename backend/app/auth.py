@@ -12,7 +12,7 @@ Gdy którykolwiek token jest ustawiony (tryb zabezpieczony):
     albo zły token = 401, rola bez uprawnień do akcji (np. pauza wolontariuszy dla agenta) = 403;
     wyjątki bez uwierzytelnienia: POST /sms/inbound (bramka SMS / symulator) i GET /health;
   - nieudane uwierzytelnienia i odmowy ról trafiają do audit_log (bez tokenu w treści).
-  - WebSocket /ws: te same dane w parametrach zapytania ?role=&token=&operator= (przeglądarka nie ustawia nagłówków).
+  - WebSocket /ws: te same dane jako pierwsza wiadomość JSON {role, token, operator} (nie w adresie: adresy trafiają do logów).
 Ograniczenie PoC: tokeny są współdzielone, bez wygasania i bez podpisu; wystarczy do rozdzielenia ról na demo."""
 import hmac, os, sys
 from dataclasses import dataclass
@@ -112,7 +112,7 @@ def operator_only(request: Request) -> Principal:
 
 
 def ws_principal(query) -> Optional[Principal]:
-    """WebSocket: rola i token z parametrów zapytania. None = odmowa."""
+    """WebSocket: rola i token z pierwszej wiadomości klienta (słownik). None = odmowa."""
     if dev_mode():
         return Principal("dev")
     try:

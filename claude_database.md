@@ -142,7 +142,9 @@ zostaje notatką w `suggestions`.
 |---|---|---|
 | `POST /ingest/transcript` | potok AI | nowy fragment (`{text, incident_id?, seq?, source, reporter_phone?, audio_path?}`); bez `incident_id` zakłada zgłoszenie |
 | `GET /incidents/{id}/llm_input` | potok AI | wejście LLM czyszczącego |
-| `POST /incidents/{id}/evaluate` | potok AI | `{summary, fields, labels, result}` |
+| `POST /incidents/{id}/evaluate` | potok AI | `{summary, fields, labels, result?}`. Bez `result` backend sam liczy ETA i reguły i (scenariusze 1-3) powiadamia wolontariuszy; odpowiedź ma wtedy `rules` i `notified` |
+| `POST /incidents/{id}/reevaluate` | agent, dashboard | przelicza reguły na zapisanych etykietach (po zmianie floty, adresu lub etykiety) |
+| `POST /simulation/load` | dashboard (operator) | `{action: increase\|reset, type, busy_min}`: przycisk "zwiększ obciążenie" (scena C) |
 | `GET /incidents`, `GET /incidents/{id}` | dashboard, agent | odczyt (pola JSON już rozpakowane) |
 | `PATCH /incidents/{id}` | dashboard, agent | `{pole, wartosc, zrodlo, wersja, author}`; pole: edytowalne, zwykłe albo `labels.<oś>` |
 | `POST /incidents/{id}/cancel`, `/close`, `/dispatch` | operator, agent | anulowanie z powodem; zamknięcie i wysyłka ze zgodą (`approved_by`) |
@@ -152,7 +154,7 @@ zostaje notatką w `suggestions`.
 | `POST /sms/inbound` | symulator | `{od, tekst, kanal: wolontariusz\|obywatel}`; `GET /sms` skrzynka |
 | `POST /assignments/expire`, `/assignments/{id}/start` | cron, symulacja | timeout 3 min; `zgoda` -> `w_toku` |
 | `GET /audit`, `POST /audit` | dashboard, agent | dziennik; agent dopisuje wywołania narzędzi tylko do odczytu |
-| `WebSocket /ws` | dashboard | zdarzenia na żywo = nowe wpisy `audit_log` |
+| `WebSocket /ws` | dashboard | zdarzenia na żywo = nowe wpisy `audit_log`. Z tokenami: pierwsza wiadomość `{role, token, operator}` (nie w adresie) |
 
 Błędy: 404 brak obiektu, 422 złamana reguła, 403 brak zgody człowieka, 409 nieaktualna wersja.
 
@@ -190,5 +192,5 @@ Nowa funkcja: dodaj ją do `repo.py` (z `audit(...)` przy zapisie), endpoint do 
 6. **`W TOKU` nie ma komendy SMS** w dokumencie. Przejście `zgoda` -> `w_toku` robi `POST /assignments/{id}/start`
    (symulacja albo operator); KONIEC działa też bez tego kroku. Komendy `JESTEM` i `POMOC` z pierwszej dokumentacji
    zostały zastąpione przez `PROBLEM`.
-7. **Reguły YAML, okna krytyczne i ETA** (silnik C) nie są w bazie. `evaluate` tylko zapisuje ich wynik.
+7. **Reguły YAML, okna krytyczne i ETA** nie są w bazie (`backend/config/rules.yaml`). Liczy je `backend/app/rules.py`, a `repo.run_rules` podaje mu etykiety i ETA z tabeli `units`/`volunteers`. ETA to symulacja.
 8. **Poszkodowani:** kolumna `victims` ma wartości `0`, `1`, `2-5`, `6+` (ASCII; `0` = brak poszkodowanych, `NULL` = nie wiadomo), a etykieta `injured_people` ma te same wartości (ASCII, jak w klasyfikatorze).

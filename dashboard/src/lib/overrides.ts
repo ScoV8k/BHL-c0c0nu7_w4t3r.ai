@@ -25,7 +25,7 @@ export function applyOverrides(i: Incident, o: IncidentPatch | undefined, units:
     labels,
     priority: keep(merged.priority, e.priority),
     scenario: keep(merged.scenario, e.scenario),
-    kind: keep(merged.kind, labels.rodzaj_zdarzenia.value),
+    kind: keep(merged.kind, labels.event_type.value),
     reasons: e.reasons,
     gap: e.gap,
     skillsRequired: e.skillsRequired,

@@ -7,13 +7,13 @@ import { distanceKm } from "@/sms/handle-sms"
 
 // Jakie służby do jakiego rodzaju zdarzenia (wartości robocze, docs/DECISIONS.md).
 const UNITS_FOR_KIND: Record<EventKind, UnitType[]> = {
-  medyczne: ["karetka"],
-  wypadek: ["karetka", "policja"],
-  pozar: ["straz"],
-  zaginiecie: ["policja"],
-  skutki_zywiolu: ["straz"],
-  pomoc_codzienna: ["policja"],
-  inne: ["policja"],
+  medical: ["karetka"],
+  accident: ["karetka", "policja"],
+  fire: ["straz"],
+  missing_person: ["policja"],
+  aftermath_of_natural_disaster: ["straz"],
+  daily_help: ["policja"],
+  other: ["policja"],
 }
 
 export type UnitPick = { type: UnitType; unit: Unit | null; km: number | null }
@@ -32,9 +32,10 @@ export function useFleet() {
   )
 
   // Propozycja: najbliższa wolna jednostka każdego potrzebnego typu.
-  const suggest = (i: Incident): UnitPick[] =>
+  // pool: lista jednostek do wyboru (demo: ta flota, baza: jednostki z /resources)
+  const suggest = (i: Incident, pool: Unit[] = units): UnitPick[] =>
     UNITS_FOR_KIND[i.kind.value].map((type) => {
-      const best = units
+      const best = pool
         .filter((u) => u.type === type && u.status === "wolna")
         .map((u) => ({ u, km: distanceKm(i.lat, i.lon, u.lat, u.lon) }))
         .sort((a, b) => a.km - b.km)[0]

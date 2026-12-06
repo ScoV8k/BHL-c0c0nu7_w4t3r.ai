@@ -26,6 +26,7 @@ import { ALL_KINDS, ALL_PRIORITIES, ALL_SCENARIOS, ALL_STATUSES } from "@/lib/in
 import { LiveDot } from "@/components/live-dot"
 import { byOperator } from "@/lib/fields"
 import { cn } from "@/lib/utils"
+import { AwaitingAi } from "@/components/awaiting-ai"
 
 // Dane przykładowe mają tylko godzinę "HH:MM". Po podłączeniu backendu: prawdziwy znacznik czasu.
 const minutes = (time: string) => {
@@ -173,7 +174,10 @@ export function IncidentTable({
         id: "priority",
         header: "Priorytet",
         accessorFn: (i) => ALL_PRIORITIES.indexOf(i.priority.value),
-        cell: ({ row }) => (
+        cell: ({ row }) =>
+          row.original.awaitingAi && row.original.priority.source !== "operator" ? (
+            <span className="text-muted-foreground" title="Czeka na ocenę AI">—</span>
+          ) : (
           <CellSelect
             label="Priorytet"
             field={row.original.priority}
@@ -182,7 +186,7 @@ export function IncidentTable({
             render={(p) => <PriorityBadge priority={p} />}
             onChange={(p) => onChange(row.original.id, { priority: byOperator(p) })}
           />
-        ),
+          ),
       },
       {
         id: "status",
@@ -235,7 +239,10 @@ ${row.original.address}`}>
         id: "scenario",
         header: "Scenariusz",
         accessorFn: (i) => i.scenario.value,
-        cell: ({ row }) => (
+        cell: ({ row }) =>
+          row.original.awaitingAi && row.original.scenario.source !== "operator" ? (
+            <AwaitingAi />
+          ) : (
           <CellSelect
             label="Scenariusz"
             field={row.original.scenario}
@@ -245,7 +252,7 @@ ${row.original.address}`}>
             renderValue={(s) => `${s}. ${SCENARIO_SHORT[s]}`}
             onChange={(s) => onChange(row.original.id, { scenario: byOperator(s) })}
           />
-        ),
+          ),
       },
       {
         id: "gap",
@@ -270,7 +277,7 @@ ${row.original.address}`}>
         meta: { title: "Etykiety basal-omni z niską pewnością, do sprawdzenia przez operatora" },
         accessorFn: reviewCount,
         cell: ({ row }) => {
-          const n = reviewCount(row.original)
+          const n = row.original.awaitingAi ? 0 : reviewCount(row.original)
           if (n === 0) return <span className="text-muted-foreground">—</span>
           return (
             <span

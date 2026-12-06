@@ -13,13 +13,13 @@ export type IncidentStatus =
   | "anulowane"
 
 export type EventKind =
-  | "medyczne"
-  | "wypadek"
-  | "pozar"
-  | "zaginiecie"
-  | "skutki_zywiolu"
-  | "pomoc_codzienna"
-  | "inne"
+  | "medical"
+  | "accident"
+  | "fire"
+  | "missing_person"
+  | "aftermath_of_natural_disaster"
+  | "daily_help"
+  | "other"
 
 // Każde pole edytowalne: wartość + kto ją ustawił. AI nie nadpisuje pól ze źródłem "operator".
 export type FieldSource = "ai" | "operator"
@@ -28,12 +28,12 @@ export type Field<T> = { value: T; source: FieldSource; at: string; author: stri
 // operator: wartość poprawiona przez operatora (pewność 1, reguły liczą się od nowa).
 type Label<T> = { value: T; confidence: number; operator?: boolean; at?: string }
 export type Labels = {
-  rodzaj_zdarzenia: Label<EventKind>
-  zagrozenie_zycia: Label<boolean>
-  czas_krytyczny: Label<boolean>
-  poszkodowani: Label<"0" | "1" | "2-5" | "6+"> // jak victims w bazie; "0" = brak poszkodowanych
-  bezpieczne_dla_wolontariusza: Label<boolean>
-  potrzebne_rece: Label<"mało" | "dużo">
+  event_type: Label<EventKind>
+  life_danger: Label<boolean>
+  critical_time: Label<boolean>
+  injured_people: Label<"0" | "1" | "2-5" | "6+"> // jak victims w bazie; "0" = brak poszkodowanych
+  safe_for_volunteers: Label<boolean>
+  hands_demand: Label<"low" | "high">
 }
 
 // Luka w pomocy = ETA służb − okno krytyczne (gdy okno istnieje).
@@ -55,6 +55,8 @@ export type Assignment = {
   distanceKm: number
   status: AssignmentStatus
   notifiedAt?: number // kiedy wysłano SMS z propozycją (limit czasu na odpowiedź)
+  assignmentId?: number // id w bazie (dane z API)
+  volunteerId?: number
 }
 
 export type Incident = {
@@ -85,7 +87,12 @@ export type Incident = {
   located?: boolean // false = adres jeszcze nieustalony (bez pinezki na mapie)
   problem?: string // SMS PROBLEM od wolontariusza: zgłoszenie wraca do kolejki operatora
   noCandidates?: boolean // nikt wolny w zasięgu: decyzja operatora
+  version?: number // wersja z bazy: PATCH z nieaktualną wersją backend odrzuca (409)
+  awaitingAi?: boolean // zgłoszenie bez wyniku potoku AI (brak etykiet): priorytet i scenariusz to jeszcze nie ocena
+  extraLabels?: ExtraLabel[] // osie spoza 6 podstawowych (backend/config/labels.yaml), tylko do odczytu
 }
+
+export type ExtraLabel = { key: string; value: string | boolean; confidence: number; operator?: boolean }
 
 export type UnitType = "karetka" | "straz" | "policja"
 export type UnitStatus = "wolna" | "wyslana" | "na_miejscu" | "powrot" | "niedostepna"
@@ -96,6 +103,7 @@ export type Unit = {
   lat: number
   lon: number
   incidentId?: number
+  dbId?: number // id w bazie (id to znak wywoławczy, np. KAR-1)
 }
 
 // ---------- Etykiety do wyświetlania ----------
@@ -152,22 +160,22 @@ export const STATUS_LABEL: Record<IncidentStatus, string> = {
 }
 
 export const KIND_LABEL: Record<EventKind, string> = {
-  medyczne: "Medyczne",
-  wypadek: "Wypadek",
-  pozar: "Pożar",
-  zaginiecie: "Zaginięcie",
-  skutki_zywiolu: "Skutki żywiołu",
-  pomoc_codzienna: "Pomoc codzienna",
-  inne: "Inne",
+  medical: "Medyczne",
+  accident: "Wypadek",
+  fire: "Pożar",
+  missing_person: "Zaginięcie",
+  aftermath_of_natural_disaster: "Skutki żywiołu",
+  daily_help: "Pomoc codzienna",
+  other: "Inne",
 }
 
 export const LABEL_AXIS: Record<keyof Labels, string> = {
-  rodzaj_zdarzenia: "Rodzaj zdarzenia",
-  zagrozenie_zycia: "Zagrożenie życia",
-  czas_krytyczny: "Czas krytyczny",
-  poszkodowani: "Poszkodowani",
-  bezpieczne_dla_wolontariusza: "Bezpieczne dla wolontariusza",
-  potrzebne_rece: "Potrzebne ręce",
+  event_type: "Rodzaj zdarzenia",
+  life_danger: "Zagrożenie życia",
+  critical_time: "Czas krytyczny",
+  injured_people: "Poszkodowani",
+  safe_for_volunteers: "Bezpieczne dla wolontariusza",
+  hands_demand: "Potrzebne ręce",
 }
 
 export const ASSIGNMENT_LABEL: Record<AssignmentStatus, string> = {
@@ -193,6 +201,36 @@ export const UNIT_STATUS_LABEL: Record<UnitStatus, string> = {
   na_miejscu: "Na miejscu",
   powrot: "Powrót",
   niedostepna: "Niedostępna",
+}
+
+// Dodatkowe osie z backend/config/labels.yaml (rozszerzenie do scenariuszy powodziowych).
+export const EXTRA_AXIS: Record<string, string> = {
+  critical_condition: "Stan krytyczny",
+  trapped: "Uwięzieni / odcięci",
+  escalating: "Zagrożenie narasta",
+  vulnerable_people: "Osoba wrażliwa",
+  extra_hazard: "Dodatkowe zagrożenie",
+  access_blocked: "Utrudniony dojazd",
+  address_uncertain: "Adres niepewny",
+  equipment_needed: "Potrzebny sprzęt",
+}
+export const EXTRA_VALUE: Record<string, string> = {
+  none: "brak",
+  cardiac_arrest: "zatrzymanie krążenia",
+  heart_attack_or_collapse: "zawał lub zasłabnięcie",
+  injury_without_bleeding: "uraz bez krwotoku",
+  drowning: "tonięcie",
+  child: "dziecko",
+  senior: "senior",
+  disability_or_illness: "niepełnosprawność lub choroba",
+  electricity: "prąd",
+  gas: "gaz",
+  chemicals: "chemikalia",
+  structural: "uszkodzony budynek",
+  pump: "pompa",
+  boat: "łódź",
+  car: "samochód",
+  stretcher: "nosze",
 }
 
 // Pewność poniżej progu: pole dostaje znacznik "do sprawdzenia".
@@ -224,22 +262,22 @@ export const INCIDENTS: Incident[] = [
     ],
     status: "ocenione",
     priority: ai("P1", ago(3)),
-    kind: ai("medyczne", ago(3)),
+    kind: ai("medical", ago(3)),
     scenario: ai(2, ago(3)),
     labels: {
-      rodzaj_zdarzenia: { value: "medyczne", confidence: 0.91 },
-      zagrozenie_zycia: { value: true, confidence: 0.87 },
-      czas_krytyczny: { value: true, confidence: 0.8 },
-      poszkodowani: { value: "1", confidence: 0.95 },
-      bezpieczne_dla_wolontariusza: { value: true, confidence: 0.93 },
-      potrzebne_rece: { value: "mało", confidence: 0.88 },
+      event_type: { value: "medical", confidence: 0.91 },
+      life_danger: { value: true, confidence: 0.87 },
+      critical_time: { value: true, confidence: 0.8 },
+      injured_people: { value: "1", confidence: 0.95 },
+      safe_for_volunteers: { value: true, confidence: 0.93 },
+      hands_demand: { value: "low", confidence: 0.88 },
     },
     reasons: ["zagrożenie życia", "czas krytyczny", "ETA służb 28 min > okno 10 min"],
     gap: { unit: "Karetka", etaMin: 28, windowMin: 10 },
-    skillsRequired: ["pierwsza_pomoc"],
+    skillsRequired: ["first_aid"],
     volunteers: [
-      { volunteer: "Anna K.", skills: ["pierwsza_pomoc"], distanceKm: 0.6, status: "zgoda" },
-      { volunteer: "Piotr W.", skills: ["pierwsza_pomoc", "samochod"], distanceKm: 1.1, status: "odmowa" },
+      { volunteer: "Anna K.", skills: ["first_aid"], distanceKm: 0.6, status: "zgoda" },
+      { volunteer: "Piotr W.", skills: ["first_aid", "car"], distanceKm: 1.1, status: "odmowa" },
     ],
     volunteersPaused: false,
     unitsApproved: false,
@@ -251,19 +289,19 @@ export const INCIDENTS: Incident[] = [
     transcript: ["Pani upadła przy kasie i nie reaguje.", "Sklep na Nadwiślańskiej 14."],
     status: "nowe",
     priority: ai("P1", ago(6)),
-    kind: ai("medyczne", ago(6)),
+    kind: ai("medical", ago(6)),
     scenario: ai(4, ago(6)),
     labels: {
-      rodzaj_zdarzenia: { value: "medyczne", confidence: 0.89 },
-      zagrozenie_zycia: { value: true, confidence: 0.82 },
-      czas_krytyczny: { value: true, confidence: 0.78 },
-      poszkodowani: { value: "1", confidence: 0.97 },
-      bezpieczne_dla_wolontariusza: { value: true, confidence: 0.9 },
-      potrzebne_rece: { value: "mało", confidence: 0.9 },
+      event_type: { value: "medical", confidence: 0.89 },
+      life_danger: { value: true, confidence: 0.82 },
+      critical_time: { value: true, confidence: 0.78 },
+      injured_people: { value: "1", confidence: 0.97 },
+      safe_for_volunteers: { value: true, confidence: 0.9 },
+      hands_demand: { value: "low", confidence: 0.9 },
     },
     reasons: ["zagrożenie życia", "czas krytyczny", "ETA służb 6 min ≤ okno 10 min"],
     gap: { unit: "Karetka", etaMin: 6, windowMin: 10 },
-    skillsRequired: ["pierwsza_pomoc"],
+    skillsRequired: ["first_aid"],
     volunteers: [],
     volunteersPaused: false,
     unitsApproved: false,
@@ -275,23 +313,23 @@ export const INCIDENTS: Incident[] = [
     transcript: ["Mamy zalaną piwnicę, woda już opada.", "Potrzebujemy rąk do wynoszenia rzeczy."],
     status: "przydzielone",
     priority: ai("P3", ago(8)),
-    kind: ai("skutki_zywiolu", ago(8)),
+    kind: ai("aftermath_of_natural_disaster", ago(8)),
     scenario: ai(1, ago(8)),
     labels: {
-      rodzaj_zdarzenia: { value: "skutki_zywiolu", confidence: 0.94 },
-      zagrozenie_zycia: { value: false, confidence: 0.96 },
-      czas_krytyczny: { value: false, confidence: 0.92 },
-      poszkodowani: { value: "1", confidence: 0.55 },
-      bezpieczne_dla_wolontariusza: { value: true, confidence: 0.9 },
-      potrzebne_rece: { value: "mało", confidence: 0.71 },
+      event_type: { value: "aftermath_of_natural_disaster", confidence: 0.94 },
+      life_danger: { value: false, confidence: 0.96 },
+      critical_time: { value: false, confidence: 0.92 },
+      injured_people: { value: "1", confidence: 0.55 },
+      safe_for_volunteers: { value: true, confidence: 0.9 },
+      hands_demand: { value: "low", confidence: 0.71 },
     },
     reasons: ["brak zagrożenia życia", "skutki żywiołu, bezpieczne dla wolontariusza"],
     gap: null,
-    skillsRequired: ["sprzatanie", "noszenie"],
+    skillsRequired: ["cleanup", "carrying"],
     volunteers: [
-      { volunteer: "Marek Z.", skills: ["sprzatanie", "noszenie"], distanceKm: 0.9, status: "zgoda" },
-      { volunteer: "Ola P.", skills: ["sprzatanie"], distanceKm: 1.4, status: "brak_odpowiedzi" },
-      { volunteer: "Kuba L.", skills: ["noszenie"], distanceKm: 1.8, status: "zgoda" },
+      { volunteer: "Marek Z.", skills: ["cleanup", "carrying"], distanceKm: 0.9, status: "zgoda" },
+      { volunteer: "Ola P.", skills: ["cleanup"], distanceKm: 1.4, status: "brak_odpowiedzi" },
+      { volunteer: "Kuba L.", skills: ["carrying"], distanceKm: 1.8, status: "zgoda" },
     ],
     volunteersPaused: false,
     unitsApproved: false,
@@ -303,25 +341,25 @@ export const INCIDENTS: Incident[] = [
     transcript: ["Syn wyszedł na plac zabaw przy lesie i nie wrócił.", "Ma osiem lat, czerwona kurtka."],
     status: "w_toku",
     priority: ai("P2", ago(10)),
-    kind: ai("zaginiecie", ago(10)),
+    kind: ai("missing_person", ago(10)),
     scenario: ai(3, ago(10)),
     labels: {
-      rodzaj_zdarzenia: { value: "zaginiecie", confidence: 0.96 },
-      zagrozenie_zycia: { value: false, confidence: 0.58 },
-      czas_krytyczny: { value: true, confidence: 0.74 },
-      poszkodowani: { value: "1", confidence: 0.98 },
-      bezpieczne_dla_wolontariusza: { value: true, confidence: 0.85 },
-      potrzebne_rece: { value: "dużo", confidence: 0.92 },
+      event_type: { value: "missing_person", confidence: 0.96 },
+      life_danger: { value: false, confidence: 0.58 },
+      critical_time: { value: true, confidence: 0.74 },
+      injured_people: { value: "1", confidence: 0.98 },
+      safe_for_volunteers: { value: true, confidence: 0.85 },
+      hands_demand: { value: "high", confidence: 0.92 },
     },
     reasons: ["czas krytyczny", "potrzebne ręce: dużo", "zagrożenie życia do sprawdzenia → priorytet zachowawczy"],
     gap: null,
-    skillsRequired: ["poszukiwania"],
+    skillsRequired: ["search"],
     volunteers: [
-      { volunteer: "Ewa M.", skills: ["poszukiwania"], distanceKm: 0.8, status: "w_toku" },
-      { volunteer: "Tomek R.", skills: ["poszukiwania", "samochod"], distanceKm: 1.2, status: "w_toku" },
-      { volunteer: "Kasia B.", skills: ["poszukiwania"], distanceKm: 2.0, status: "zgoda" },
-      { volunteer: "Adam N.", skills: ["poszukiwania"], distanceKm: 2.3, status: "powiadomiony" },
-      { volunteer: "Zosia D.", skills: ["poszukiwania"], distanceKm: 2.9, status: "odmowa" },
+      { volunteer: "Ewa M.", skills: ["search"], distanceKm: 0.8, status: "w_toku" },
+      { volunteer: "Tomek R.", skills: ["search", "car"], distanceKm: 1.2, status: "w_toku" },
+      { volunteer: "Kasia B.", skills: ["search"], distanceKm: 2.0, status: "zgoda" },
+      { volunteer: "Adam N.", skills: ["search"], distanceKm: 2.3, status: "powiadomiony" },
+      { volunteer: "Zosia D.", skills: ["search"], distanceKm: 2.9, status: "odmowa" },
     ],
     volunteersPaused: false,
     unitsApproved: false,
@@ -333,15 +371,15 @@ export const INCIDENTS: Incident[] = [
     transcript: ["Ktoś jest w wodzie przy bulwarze!", "Trzyma się gałęzi, nurt jest silny."],
     status: "przydzielone",
     priority: ai("P1", ago(14)),
-    kind: ai("skutki_zywiolu", ago(14)),
+    kind: ai("aftermath_of_natural_disaster", ago(14)),
     scenario: ai(4, ago(14)),
     labels: {
-      rodzaj_zdarzenia: { value: "skutki_zywiolu", confidence: 0.83 },
-      zagrozenie_zycia: { value: true, confidence: 0.97 },
-      czas_krytyczny: { value: true, confidence: 0.95 },
-      poszkodowani: { value: "1", confidence: 0.93 },
-      bezpieczne_dla_wolontariusza: { value: false, confidence: 0.98 },
-      potrzebne_rece: { value: "mało", confidence: 0.8 },
+      event_type: { value: "aftermath_of_natural_disaster", confidence: 0.83 },
+      life_danger: { value: true, confidence: 0.97 },
+      critical_time: { value: true, confidence: 0.95 },
+      injured_people: { value: "1", confidence: 0.93 },
+      safe_for_volunteers: { value: false, confidence: 0.98 },
+      hands_demand: { value: "low", confidence: 0.8 },
     },
     reasons: ["zagrożenie życia", "niebezpieczne dla wolontariusza → tylko służby"],
     gap: { unit: "Straż (ratownictwo wodne)", etaMin: 7, windowMin: null },
@@ -357,20 +395,20 @@ export const INCIDENTS: Incident[] = [
     transcript: ["Nie mogę dojść do apteki, droga zalana.", "Kończą mi się leki na serce."],
     status: "w_toku",
     priority: ai("P3", ago(17)),
-    kind: ai("pomoc_codzienna", ago(17)),
+    kind: ai("daily_help", ago(17)),
     scenario: ai(1, ago(17)),
     labels: {
-      rodzaj_zdarzenia: { value: "pomoc_codzienna", confidence: 0.9 },
-      zagrozenie_zycia: { value: false, confidence: 0.81 },
-      czas_krytyczny: { value: false, confidence: 0.66 },
-      poszkodowani: { value: "1", confidence: 0.97 },
-      bezpieczne_dla_wolontariusza: { value: true, confidence: 0.94 },
-      potrzebne_rece: { value: "mało", confidence: 0.93 },
+      event_type: { value: "daily_help", confidence: 0.9 },
+      life_danger: { value: false, confidence: 0.81 },
+      critical_time: { value: false, confidence: 0.66 },
+      injured_people: { value: "1", confidence: 0.97 },
+      safe_for_volunteers: { value: true, confidence: 0.94 },
+      hands_demand: { value: "low", confidence: 0.93 },
     },
     reasons: ["pomoc codzienna", "bezpieczne dla wolontariusza"],
     gap: null,
-    skillsRequired: ["transport", "opieka"],
-    volunteers: [{ volunteer: "Jan S.", skills: ["transport", "samochod"], distanceKm: 1.6, status: "w_toku" }],
+    skillsRequired: ["transport", "care"],
+    volunteers: [{ volunteer: "Jan S.", skills: ["transport", "car"], distanceKm: 1.6, status: "w_toku" }],
     volunteersPaused: false,
     unitsApproved: false,
   },
@@ -381,20 +419,20 @@ export const INCIDENTS: Incident[] = [
     transcript: ["Na klatce stoi woda po kostki.", "Potrzebna pompa albo pomoc w wybieraniu wody."],
     status: "zakonczone",
     priority: ai("P4", ago(24)),
-    kind: ai("skutki_zywiolu", ago(24)),
+    kind: ai("aftermath_of_natural_disaster", ago(24)),
     scenario: ai(1, ago(24)),
     labels: {
-      rodzaj_zdarzenia: { value: "skutki_zywiolu", confidence: 0.88 },
-      zagrozenie_zycia: { value: false, confidence: 0.97 },
-      czas_krytyczny: { value: false, confidence: 0.95 },
-      poszkodowani: { value: "1", confidence: 0.6 },
-      bezpieczne_dla_wolontariusza: { value: true, confidence: 0.91 },
-      potrzebne_rece: { value: "mało", confidence: 0.84 },
+      event_type: { value: "aftermath_of_natural_disaster", confidence: 0.88 },
+      life_danger: { value: false, confidence: 0.97 },
+      critical_time: { value: false, confidence: 0.95 },
+      injured_people: { value: "1", confidence: 0.6 },
+      safe_for_volunteers: { value: true, confidence: 0.91 },
+      hands_demand: { value: "low", confidence: 0.84 },
     },
     reasons: ["brak zagrożenia życia", "skutki żywiołu, bezpieczne dla wolontariusza"],
     gap: null,
-    skillsRequired: ["sprzatanie"],
-    volunteers: [{ volunteer: "Marta G.", skills: ["sprzatanie"], distanceKm: 0.7, status: "zakonczony" }],
+    skillsRequired: ["cleanup"],
+    volunteers: [{ volunteer: "Marta G.", skills: ["cleanup"], distanceKm: 0.7, status: "zakonczony" }],
     volunteersPaused: false,
     unitsApproved: false,
   },
