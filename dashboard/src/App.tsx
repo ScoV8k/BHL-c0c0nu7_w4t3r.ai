@@ -19,6 +19,8 @@ export default function App() {
     () => INCIDENTS.map((i) => ({ ...i, ...overrides[i.id] })),
     [overrides],
   )
+  // Lista na całą szerokość (bez mapy), gdy mapa nie jest potrzebna.
+  const [listExpanded, setListExpanded] = React.useState(false)
   // Filtry i sortowanie: jeden wynik dla listy i mapy.
   const [filters, setFilters] = React.useState<IncidentFilters>(DEFAULT_FILTERS)
   const visible = React.useMemo(
@@ -35,7 +37,7 @@ export default function App() {
           <div className="flex h-full flex-col overflow-hidden rounded-2xl bg-background shadow-xl dark:ring-1 dark:ring-white/10">
             <div className="flex min-h-0 flex-1">
               <IconRail />
-              <aside className="w-[460px] shrink-0 border-r">
+              <aside className={listExpanded ? "min-w-0 flex-1" : "w-[460px] shrink-0 border-r"}>
                 <IncidentList
                   incidents={incidents}
                   units={UNITS}
@@ -45,17 +47,23 @@ export default function App() {
                   selectedId={selectedId}
                   onSelect={setSelectedId}
                   onChange={updateIncident}
+                  expanded={listExpanded}
+                  onToggleExpanded={() => setListExpanded((v) => !v)}
                 />
               </aside>
-              {/* isolate: z-indeksy Leaflet (400-1000) zostają wewnątrz mapy i nie przykrywają okien dialogowych */}
-              <main className="relative isolate min-w-0 flex-1">
-                <IncidentMap
-                  incidents={visible}
-                  units={UNITS}
-                  selectedId={selectedId}
-                  onSelect={setSelectedId}
-                />
-              </main>
+              {!listExpanded && (
+                <>
+                  {/* isolate: z-indeksy Leaflet (400-1000) zostają wewnątrz mapy i nie przykrywają okien dialogowych */}
+                  <main className="relative isolate min-w-0 flex-1">
+                    <IncidentMap
+                      incidents={visible}
+                      units={UNITS}
+                      selectedId={selectedId}
+                      onSelect={setSelectedId}
+                    />
+                  </main>
+                </>
+              )}
             </div>
           </div>
         </div>

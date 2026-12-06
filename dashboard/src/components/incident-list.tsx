@@ -1,10 +1,20 @@
 import * as React from "react"
-import { CircleCheckIcon, CircleDotIcon, TimerIcon } from "lucide-react"
+import {
+  CircleCheckIcon,
+  CircleDotIcon,
+  MapIcon,
+  MapPinIcon,
+  NavigationIcon,
+  PanelLeftOpenIcon,
+  TimerIcon,
+} from "lucide-react"
 
 import { IncidentCard, type IncidentPatch } from "@/components/incident-card"
 import { IncidentFiltersBar } from "@/components/incident-filters-bar"
-import { UNIT_STATUS_LABEL, type Incident, type IncidentStatus, type Unit, type UnitStatus } from "@/data/incidents"
+import { Button } from "@/components/ui/button"
+import type { Incident, IncidentStatus, Unit, UnitStatus } from "@/data/incidents"
 import type { IncidentFilters } from "@/lib/incident-filters"
+import { cn } from "@/lib/utils"
 
 type Group = "open" | "active" | "closed"
 const GROUP: Record<IncidentStatus, Group> = {
@@ -16,14 +26,49 @@ const GROUP: Record<IncidentStatus, Group> = {
   anulowane: "closed",
 }
 
-// Liczniki jednostek liczy baza (tu: dane przykładowe), nie model.
-const UNIT_COUNTERS: UnitStatus[] = ["wolna", "wyslana", "na_miejscu"]
+type StatDef = {
+  label: string
+  icon: React.ComponentType<{ className?: string }>
+  tone: string
+}
 
-const COUNTERS = [
-  { key: "open", label: "Nowe i ocenione", icon: CircleDotIcon, tone: "bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300" },
-  { key: "active", label: "W toku", icon: TimerIcon, tone: "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300" },
-  { key: "closed", label: "Zakończone", icon: CircleCheckIcon, tone: "bg-green-100 text-green-700 dark:bg-green-950 dark:text-green-300" },
-] as const
+const INCIDENT_STATS: Record<Group, StatDef> = {
+  open: { label: "Nowe", icon: CircleDotIcon, tone: "bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300" },
+  active: { label: "W toku", icon: TimerIcon, tone: "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300" },
+  closed: { label: "Zakończone", icon: CircleCheckIcon, tone: "bg-green-100 text-green-700 dark:bg-green-950 dark:text-green-300" },
+}
+
+// Liczniki jednostek liczy baza (tu: dane przykładowe), nie model. Kolory jak kwadraty jednostek na mapie.
+const UNIT_STATS: Partial<Record<UnitStatus, StatDef>> = {
+  wolna: { label: "Wolne", icon: CircleCheckIcon, tone: "bg-green-100 text-green-700 dark:bg-green-950 dark:text-green-300" },
+  wyslana: { label: "W drodze", icon: NavigationIcon, tone: "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300" },
+  na_miejscu: { label: "Na miejscu", icon: MapPinIcon, tone: "bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300" },
+}
+
+// Jeden wygląd dla wszystkich liczników: ikona, opis, liczba.
+function Stat({ def, value }: { def: StatDef; value: number }) {
+  const Icon = def.icon
+  return (
+    <div className="flex items-center gap-2">
+      <span className={cn("flex size-7 shrink-0 items-center justify-center rounded-md", def.tone)}>
+        <Icon className="size-3.5" aria-hidden="true" />
+      </span>
+      <div className="flex flex-col leading-tight">
+        <span className="text-[11px] text-muted-foreground">{def.label}</span>
+        <span className="text-base font-semibold tabular-nums">{value}</span>
+      </div>
+    </div>
+  )
+}
+
+function StatRow({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <h3 className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{title}</h3>
+      <div className="grid grid-cols-3 gap-3">{children}</div>
+    </div>
+  )
+}
 
 export function IncidentList({
   incidents,
@@ -34,6 +79,8 @@ export function IncidentList({
   selectedId,
   onSelect,
   onChange,
+  expanded,
+  onToggleExpanded,
 }: {
   incidents: Incident[] // wszystkie (do liczników)
   units: Unit[]
@@ -43,6 +90,8 @@ export function IncidentList({
   selectedId: number | null
   onSelect: (id: number | null) => void
   onChange: (id: number, patch: IncidentPatch) => void
+  expanded: boolean // lista na całą szerokość, bez mapy
+  onToggleExpanded: () => void
 }) {
   const cardRefs = React.useRef(new Map<number, HTMLElement>())
 
@@ -59,31 +108,44 @@ export function IncidentList({
   return (
     <div className="flex h-full flex-col">
       <div className="flex flex-col gap-4 px-6 pt-5 pb-3">
-        <h2 className="text-2xl font-semibold">Zgłoszenia</h2>
-        <div className="grid grid-cols-3 gap-3">
-          {COUNTERS.map(({ key, label, icon: Icon, tone }) => (
-            <div key={key} className="flex items-start gap-2">
-              <span className={`mt-0.5 flex size-6 items-center justify-center rounded-md ${tone}`}>
-                <Icon className="size-3.5" aria-hidden="true" />
-              </span>
-              <div className="flex flex-col">
-                <span className="text-xs text-muted-foreground">{label}</span>
-                <span className="text-2xl font-semibold tabular-nums">{counts[key]}</span>
-              </div>
-            </div>
-          ))}
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-2xl font-semibold">Zgłoszenia</h2>
+          <Button variant="outline" size="sm" onClick={onToggleExpanded}>
+            {expanded ? (
+              <>
+                <MapIcon /> Pokaż mapę
+              </>
+            ) : (
+              <>
+                <PanelLeftOpenIcon /> Ukryj mapę
+              </>
+            )}
+          </Button>
         </div>
-        <p className="-mt-1 flex flex-wrap gap-x-3 text-xs text-muted-foreground">
-          <span className="font-medium text-foreground">Jednostki:</span>
-          {UNIT_COUNTERS.map((s) => (
-            <span key={s}>
-              {UNIT_STATUS_LABEL[s].toLowerCase()} <b className="text-foreground tabular-nums">{unitCount(s)}</b>
-            </span>
-          ))}
-        </p>
-        <IncidentFiltersBar filters={filters} onChange={onFiltersChange} />
+        <div className={cn("grid gap-4", expanded ? "max-w-4xl grid-cols-2" : "grid-cols-1")}>
+          <StatRow title="Zgłoszenia">
+            {(Object.keys(INCIDENT_STATS) as Group[]).map((g) => (
+              <Stat key={g} def={INCIDENT_STATS[g]} value={counts[g]} />
+            ))}
+          </StatRow>
+          <StatRow title="Jednostki">
+            {(Object.keys(UNIT_STATS) as UnitStatus[]).map((u) => (
+              <Stat key={u} def={UNIT_STATS[u]!} value={unitCount(u)} />
+            ))}
+          </StatRow>
+        </div>
+        <div className={cn(expanded && "max-w-md")}>
+          <IncidentFiltersBar filters={filters} onChange={onFiltersChange} />
+        </div>
       </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-6 pb-6">
+      <div
+        className={cn(
+          "min-h-0 flex-1 overflow-y-auto px-6 pb-6",
+          expanded
+            ? "grid content-start items-start gap-3 [grid-template-columns:repeat(auto-fill,minmax(400px,1fr))]"
+            : "flex flex-col gap-3",
+        )}
+      >
         {visible.map((incident) => (
           <IncidentCard
             key={incident.id}
