@@ -1,18 +1,278 @@
-"""API (FastAPI) - jedyna ścieżka zapisu dla dashboardu i agenta.
-Start: uvicorn backend.app.main:app --reload"""
-from fastapi import FastAPI
-from . import db
+"""API (FastAPI) - jedyna ścieżka zapisu dla dashboardu i agenta. Kontrakty z dokumentacji architektury.
+Start: uvicorn backend.app.main:app --reload     (dokumentacja interaktywna: /docs)
+Cała logika i reguły są w repo.py; tu tylko walidacja wejścia i mapowanie błędów na HTTP:
+  NotFound -> 404, RuleViolation -> 422, ApprovalRequired -> 403, Conflict (wersja) -> 409."""
+import asyncio
+from typing import Any, Optional
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+from . import db, repo
 
-app = FastAPI()
+app = FastAPI(title="c0c0nu7_w4t3r.ai")
 db.init()
 
-@app.post("/calls/{call_id}/chunks")
-def add_chunk(call_id: int, seq: int, text: str):
-    with db.conn() as c:
-        c.execute("INSERT INTO transcript_chunks(call_id,seq,text) VALUES(?,?,?)", (call_id, seq, text))
+
+def _err(status):
+    def handler(_: Request, e: Exception):
+        return JSONResponse({"detail": str(e)}, status_code=status)
+    return handler
+
+
+app.add_exception_handler(repo.NotFound, _err(404))
+app.add_exception_handler(repo.ApprovalRequired, _err(403))   # przed RuleViolation (podklasa)
+app.add_exception_handler(repo.RuleViolation, _err(422))
+app.add_exception_handler(repo.Conflict, _err(409))
+
+
+# ---- modele wejścia
+class TranscriptIn(BaseModel):
+    text: str
+    incident_id: Optional[int] = None      # brak = nowe zgłoszenie
+    seq: Optional[int] = None
+    source: str = "call"
+    reporter_phone: Optional[str] = None
+    audio_path: Optional[str] = None
+
+
+class EvaluateIn(BaseModel):
+    summary: Optional[str] = None
+    fields: dict = {}                      # {"address": ..., "victims": "1"}
+    labels: dict = {}                      # {"zagrozenie_zycia": {"value": true, "confidence": 0.87}, ...}
+    result: Optional[dict] = None          # wynik silnika reguł: priority, scenario, gap, skills_required, reasons
+    actor: str = "ai"
+
+
+class PatchIn(BaseModel):
+    field: str = Field(alias="pole")
+    value: Any = Field(alias="wartosc")
+    source: str = Field(alias="zrodlo")
+    version: int = Field(alias="wersja")
+    author: str = "operator"
+    model_config = {"populate_by_name": True}   # angielskie nazwy też działają
+
+
+class CancelIn(BaseModel):
+    reason: str
+    actor: str = "operator"
+
+
+class CloseIn(BaseModel):
+    actor: str = "operator"
+    approved_by: Optional[str] = None
+
+
+class PauseIn(BaseModel):
+    paused: bool
+    author: str = "operator"
+
+
+class DispatchIn(BaseModel):
+    unit_ids: list[int]
+    approved_by: Optional[str] = None
+    actor: str = "agent"
+
+
+class UnitPatchIn(BaseModel):
+    status: Optional[str] = None
+    incident_id: Optional[int] = None
+    free_at: Optional[str] = None
+    lat: Optional[float] = None
+    lon: Optional[float] = None
+    approved_by: Optional[str] = None
+    actor: str = "operator"
+
+
+class NotifyIn(BaseModel):
+    volunteer_ids: Optional[list[int]] = None     # brak = dobór automatyczny (find_volunteers)
+    actor: str = "agent"
+
+
+class SmsInbound(BaseModel):
+    od: str
+    tekst: str
+    kanal: str                                    # wolontariusz | obywatel
+
+
+class VolunteerPatchIn(BaseModel):
+    fields: dict
+    actor: str = "agent"
+
+
+class ToolCallIn(BaseModel):
+    actor: str = "agent"
+    action: str
+    args: Optional[dict] = None
+    result: Optional[Any] = None
+    reason: Optional[str] = None
+
+
+# ---- potok AI -> zgłoszenia
+@app.post("/ingest/transcript")
+def ingest(b: TranscriptIn):
+    return repo.ingest_transcript(b.text, b.incident_id, b.seq, b.source, b.reporter_phone, b.audio_path)
+
+
+@app.get("/incidents/{incident_id}/llm_input")
+def llm_input(incident_id: int):
+    """Wejście LLM czyszczącego: cały tekst rozmowy."""
+    return repo.get_llm_input(incident_id)
+
+
+@app.post("/incidents/{incident_id}/evaluate")
+def evaluate(incident_id: int, b: EvaluateIn):
+    return repo.evaluate_incident(incident_id, b.summary, b.fields, b.labels, b.result, b.actor)
+
+
+# ---- zgłoszenia
+@app.get("/incidents")
+def incidents(status: Optional[str] = None, max_priority: Optional[int] = None):
+    return repo.list_incidents(status, max_priority)
+
+
+@app.get("/incidents/{incident_id}")
+def incident(incident_id: int):
+    return repo.get_incident(incident_id)
+
+
+@app.patch("/incidents/{incident_id}")
+def patch_incident(incident_id: int, b: PatchIn):
+    return repo.update_field(incident_id, b.field, b.value, b.source, b.version, b.author)
+
+
+@app.post("/incidents/{incident_id}/cancel")
+def cancel(incident_id: int, b: CancelIn):
+    repo.cancel_incident(incident_id, b.reason, b.actor)
     return {"ok": True}
 
-@app.get("/incidents")
-def incidents():
-    with db.conn() as c:
-        return [dict(r) for r in c.execute("SELECT * FROM incidents ORDER BY id DESC")]
+
+@app.post("/incidents/{incident_id}/close")
+def close(incident_id: int, b: CloseIn):
+    repo.close_incident(incident_id, b.actor, b.approved_by)
+    return {"ok": True}
+
+
+@app.post("/incidents/{incident_id}/volunteers/pause")
+def pause(incident_id: int, b: PauseIn):
+    repo.set_volunteers_paused(incident_id, b.paused, b.author)
+    return {"ok": True}
+
+
+@app.post("/incidents/{incident_id}/dispatch")
+def dispatch(incident_id: int, b: DispatchIn):
+    repo.dispatch_units(incident_id, b.unit_ids, b.approved_by, b.actor)
+    return {"ok": True}
+
+
+# ---- zasoby
+@app.get("/resources")
+def resources():
+    return repo.get_resources()
+
+
+@app.patch("/units/{unit_id}")
+def patch_unit(unit_id: int, b: UnitPatchIn):
+    repo.edit_dispatch(unit_id, b.actor, b.status, b.incident_id, b.free_at, b.lat, b.lon, b.approved_by)
+    return {"ok": True}
+
+
+# ---- wolontariusze
+@app.get("/volunteers")
+def volunteers(status: Optional[str] = None):
+    return repo.list_volunteers(status)
+
+
+@app.get("/volunteers/find")
+def find_volunteers(lat: float, lon: float, skills: str = "", limit: int = 10):
+    """Filtr twardy + ranking (bez modelu). skills = lista po przecinku."""
+    return repo.find_volunteers(lat, lon, [s for s in skills.split(",") if s], limit)
+
+
+@app.get("/volunteers/{volunteer_id}")
+def volunteer(volunteer_id: int):
+    v = repo.get_volunteer(volunteer_id)
+    if not v:
+        raise repo.NotFound(f"wolontariusz {volunteer_id} nie istnieje")
+    return v
+
+
+@app.patch("/volunteers/{volunteer_id}")
+def patch_volunteer(volunteer_id: int, b: VolunteerPatchIn):
+    repo.update_volunteer_profile(volunteer_id, b.actor, **b.fields)
+    return {"ok": True}
+
+
+@app.post("/volunteers/{volunteer_id}/consent")
+def consent(volunteer_id: int, actor: str = "agent"):
+    repo.record_consent(volunteer_id, actor)
+    return {"ok": True}
+
+
+@app.post("/volunteers/{volunteer_id}/activate")
+def activate(volunteer_id: int, actor: str = "agent"):
+    repo.activate_volunteer(volunteer_id, actor)
+    return {"ok": True}
+
+
+@app.post("/incidents/{incident_id}/volunteers/notify")
+def notify(incident_id: int, b: NotifyIn):
+    if b.volunteer_ids is not None:
+        return {"notified": repo.notify_volunteers(incident_id, b.volunteer_ids, b.actor)}
+    return {"notified": repo.fill_incident(incident_id, b.actor, auto=False)}
+
+
+@app.get("/incidents/{incident_id}/assignments")
+def assignments(incident_id: int, status: Optional[str] = None):
+    return repo.list_assignments(incident_id=incident_id, status=status)
+
+
+@app.post("/assignments/{assignment_id}/start")
+def start(assignment_id: int, actor: str = "system"):
+    repo.start_assignment(assignment_id, actor)
+    return {"ok": True}
+
+
+@app.post("/assignments/expire")
+def expire():
+    """Wołane cyklicznie (np. co 30 s): brak odpowiedzi po 3 min => kolejny kandydat."""
+    return {"incidents": repo.expire_unanswered()}
+
+
+# ---- SMS (symulator)
+@app.post("/sms/inbound")
+def sms_inbound(b: SmsInbound):
+    return repo.handle_sms(b.od, b.tekst, b.kanal)
+
+
+@app.get("/sms")
+def sms(phone: Optional[str] = None, incident_id: Optional[int] = None, channel: Optional[str] = None, limit: int = 100):
+    return repo.list_sms(phone, incident_id, channel, limit)
+
+
+# ---- audyt i zdarzenia na żywo
+@app.get("/audit")
+def audit(limit: int = 100, action: Optional[str] = None, since_id: int = 0):
+    return repo.list_audit(limit, action, since_id)
+
+
+@app.post("/audit")
+def audit_tool_call(b: ToolCallIn):
+    """Agent zgłasza wywołania narzędzi tylko do odczytu (zapisy loguje sama warstwa repo)."""
+    repo.log_tool_call(b.actor, b.action, b.args, b.result, b.reason)
+    return {"ok": True}
+
+
+@app.websocket("/ws")
+async def ws(sock: WebSocket):
+    """Zdarzenia na żywo = nowe wpisy dziennika audytowego (każda zmiana w systemie zostawia wpis)."""
+    await sock.accept()
+    last = await asyncio.to_thread(lambda: max([r["id"] for r in repo.list_audit(1)] or [0]))
+    try:
+        while True:
+            rows = await asyncio.to_thread(repo.list_audit, 200, None, last)
+            for r in reversed(rows):
+                await sock.send_json(r)
+                last = r["id"]
+            await asyncio.sleep(0.5)
+    except (WebSocketDisconnect, RuntimeError):
+        pass
