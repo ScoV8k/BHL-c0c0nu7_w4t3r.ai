@@ -32,9 +32,10 @@ export function useFleet() {
   )
 
   // Propozycja: najbliższa wolna jednostka każdego potrzebnego typu.
-  const suggest = (i: Incident): UnitPick[] =>
+  // pool: lista jednostek do wyboru (demo: ta flota, baza: jednostki z /resources)
+  const suggest = (i: Incident, pool: Unit[] = units): UnitPick[] =>
     UNITS_FOR_KIND[i.kind.value].map((type) => {
-      const best = units
+      const best = pool
         .filter((u) => u.type === type && u.status === "wolna")
         .map((u) => ({ u, km: distanceKm(i.lat, i.lon, u.lat, u.lon) }))
         .sort((a, b) => a.km - b.km)[0]

@@ -55,6 +55,8 @@ export type Assignment = {
   distanceKm: number
   status: AssignmentStatus
   notifiedAt?: number // kiedy wysłano SMS z propozycją (limit czasu na odpowiedź)
+  assignmentId?: number // id w bazie (dane z API)
+  volunteerId?: number
 }
 
 export type Incident = {
@@ -85,6 +87,7 @@ export type Incident = {
   located?: boolean // false = adres jeszcze nieustalony (bez pinezki na mapie)
   problem?: string // SMS PROBLEM od wolontariusza: zgłoszenie wraca do kolejki operatora
   noCandidates?: boolean // nikt wolny w zasięgu: decyzja operatora
+  version?: number // wersja z bazy: PATCH z nieaktualną wersją backend odrzuca (409)
 }
 
 export type UnitType = "karetka" | "straz" | "policja"
@@ -96,6 +99,7 @@ export type Unit = {
   lat: number
   lon: number
   incidentId?: number
+  dbId?: number // id w bazie (id to znak wywoławczy, np. KAR-1)
 }
 
 // ---------- Etykiety do wyświetlania ----------

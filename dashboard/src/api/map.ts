@@ -1,0 +1,149 @@
+// Przeliczenie danych z bazy (kształt z backend/app/repo.py) na typy dashboardu.
+import {
+  KIND_LABEL,
+  LABEL_AXIS,
+  type Assignment,
+  type EventKind,
+  type Field,
+  type Incident,
+  type Labels,
+  type Unit,
+} from "@/data/incidents"
+import type { Sms, TrustLevel, Volunteer } from "@/data/volunteers"
+import type { AuditActor, AuditEntry } from "@/lib/audit"
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+type Row = Record<string, any>
+
+// SQLite CURRENT_TIMESTAMP jest w UTC ("2026-12-06 02:49:55").
+export const utc = (s: string | null | undefined) => (s ? new Date(s.replace(" ", "T") + "Z") : null)
+const hhmm = (s: string | null | undefined) => utc(s)?.toTimeString().slice(0, 5) ?? ""
+const hhmmss = (s: string | null | undefined) => utc(s)?.toTimeString().slice(0, 8) ?? ""
+
+function field<T>(f: Row | undefined, fallback: T): Field<T> {
+  if (!f) return { value: fallback, source: "ai", at: "", author: "AI" }
+  return { value: f.value as T, source: f.source === "operator" ? "operator" : "ai", at: hhmm(f.at), author: f.author ?? "" }
+}
+
+// Osie, których jeszcze nie ma (np. zgłoszenie dopiero założone): wartość domyślna z pewnością 0.
+const DEFAULT_LABELS: Labels = {
+  event_type: { value: "other", confidence: 0 },
+  life_danger: { value: false, confidence: 0 },
+  critical_time: { value: false, confidence: 0 },
+  injured_people: { value: "1", confidence: 0 },
+  safe_for_volunteers: { value: true, confidence: 0 },
+  hands_demand: { value: "low", confidence: 0 },
+}
+
+function labels(raw: Row | undefined): Labels {
+  const out = { ...DEFAULT_LABELS } as Record<string, unknown>
+  for (const k of Object.keys(DEFAULT_LABELS)) {
+    const l = raw?.[k]
+    if (l) out[k] = { value: l.value, confidence: l.confidence ?? 0, ...(l.source === "operator" && { operator: true }) }
+  }
+  return out as Labels
+}
+
+// Uzasadnienie z silnika reguł przychodzi jako klucze (life_danger, accident) albo zdania: tłumaczymy klucze.
+const reason = (r: string) =>
+  (LABEL_AXIS as Record<string, string>)[r]?.toLowerCase() ?? (KIND_LABEL as Record<string, string>)[r]?.toLowerCase() ?? r
+
+export function assignment(a: Row): Assignment {
+  return {
+    volunteer: a.name ?? a.phone ?? `#${a.volunteer_id}`,
+    skills: a.skills ?? [],
+    distanceKm: a.distance_km != null ? Math.round(a.distance_km * 10) / 10 : 0,
+    status: a.status,
+    notifiedAt: a.status === "powiadomiony" ? utc(a.notified_at)?.getTime() : undefined,
+    assignmentId: a.id,
+    volunteerId: a.volunteer_id,
+  }
+}
+
+export function incident(r: Row): Incident {
+  const f = r.fields ?? {}
+  const ev = r.evaluation ?? {}
+  const l = labels(r.labels)
+  return {
+    id: r.id,
+    time: hhmm(r.created_at),
+    lat: r.lat ?? 52.2297,
+    lon: r.lon ?? 21.0122,
+    located: r.lat != null && r.lon != null,
+    address: r.address ?? "Adres nieustalony",
+    short: r.short ?? r.summary?.slice(0, 48) ?? "Nowe zgłoszenie",
+    summary: r.summary ?? "Brak streszczenia.",
+    transcript: r.transcript ?? [],
+    status: r.status,
+    priority: field(f.priority, "P4"),
+    kind: field<EventKind>(f.kind, l.event_type.value),
+    scenario: field(f.scenario, 4),
+    labels: l,
+    reasons: (ev.reasons ?? []).map(reason),
+    gap: ev.gap ? { unit: cap(ev.gap.unit ?? "karetka"), etaMin: ev.gap.eta_min, windowMin: ev.gap.window_min ?? null } : null,
+    skillsRequired: ev.skills_required ?? [],
+    volunteers: (r.assignments ?? []).map(assignment),
+    volunteersPaused: !!r.volunteers_paused,
+    unitsApproved: !!r.units_approved,
+    cancelReason: r.cancel_reason ?? undefined,
+    version: r.version,
+  }
+}
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+
+export function unit(u: Row): Unit {
+  return { id: u.callsign ?? String(u.id), dbId: u.id, type: u.type, status: u.status, lat: u.lat, lon: u.lon, incidentId: u.incident_id ?? undefined }
+}
+
+export function volunteer(v: Row, sms: Row[], done: number): Volunteer {
+  const p = v.profile ?? {}
+  return {
+    id: v.id,
+    name: v.name ?? v.phone,
+    phone: v.phone,
+    status: v.status,
+    consent: !!v.consent_at,
+    skills: v.labels ?? [],
+    availability: p.dostepnosc ?? p.availability ?? null,
+    maxKm: v.max_distance_km ?? null,
+    limits: p.ograniczenia ?? p.limits ?? null,
+    district: p.rejon ?? p.dzielnica ?? p.district ?? null,
+    notes: p.uwagi ?? p.notes ?? null,
+    trustLevel: (v.trust_level ?? 1) as TrustLevel,
+    tasksDone: done,
+    lat: v.lat ?? null,
+    lon: v.lon ?? null,
+    sms: sms
+      .filter((s) => s.phone === v.phone)
+      .sort((a, b) => a.id - b.id)
+      .map((s): Sms => ({ from: s.direction === "in" ? "wolontariusz" : "system", text: s.body, at: hhmmss(s.created_at) })),
+    regStep: null, // przebieg rejestracji prowadzi backend (handle_sms)
+  }
+}
+
+// Wpis dziennika audytowego -> wpis w panelu zgłoszenia.
+const BY_ARGS_ID = new Set(["evaluate_incident", "cancel_incident", "close_incident", "set_volunteers_paused", "update_incident_field"])
+export function auditIncidentId(a: Row): number | undefined {
+  const args = a.args ?? {}
+  return args.incident_id ?? args.incident ?? (BY_ARGS_ID.has(a.action) ? args.id : undefined) ?? (a.action === "create_incident" ? a.result?.id : undefined)
+}
+
+export function audit(a: Row): AuditEntry {
+  const who: string = a.actor ?? "system"
+  const actor: AuditActor = who.startsWith("volunteer:")
+    ? "wolontariusz"
+    : who.startsWith("operator") || who === "dyzurny"
+      ? "operator"
+      : who === "system"
+        ? "system"
+        : "ai"
+  const args = { ...(a.args ?? {}) }
+  delete args.incident
+  delete args.incident_id
+  const parts = [
+    Object.entries(args).length ? JSON.stringify(args) : "",
+    a.result ? `→ ${JSON.stringify(a.result)}` : "",
+    a.reason ? `(${a.reason})` : "",
+  ].filter(Boolean)
+  return { at: hhmmss(a.created_at), actor, who, tool: a.action, text: parts.join(" ") || "—" }
+}

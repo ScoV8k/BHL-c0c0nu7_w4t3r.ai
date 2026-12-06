@@ -100,3 +100,15 @@
   `trapped`, `escalating`, `vulnerable_people` (`none`, `child`, `senior`, `disability_or_illness`), `extra_hazard`
   (`none`, `electricity`, `gas`, `chemicals`, `structural`), `access_blocked`, `address_uncertain`, `equipment_needed`
   (`none`, `pump`, `boat`, `car`, `stretcher`). Klucze strukturalne YAML silnika (`punkty`, `progi`, `jesli`...) zostały po polsku.
+
+## Dashboard ↔ backend (2026-12-06)
+- Dashboard czyta bazę przez API (proxy Vite `/api` → `localhost:8000`, backend nie ma CORS) i odświeża stan po każdym
+  zdarzeniu z `/ws` (nowy wpis audytu). Gdy API nie odpowiada: tryb „Demo” (dane przykładowe w przeglądarce), znacznik
+  w nagłówku, ponowna próba co 5 s.
+- Zapis tylko przez API: PATCH pól i etykiet z wersją (409 = komunikat), cancel, close i dispatch z `approved_by=operator`,
+  pause, notify, `/sms/inbound`. Audyt zapisuje backend.
+- Symulator rozmowy w trybie bazy stoi w miejscu potoku AI: fragmenty → `/ingest/transcript`, etykiety (skrypt sceny albo
+  słowa kluczowe) i wynik zastępczego silnika reguł (`dashboard/src/sim/rules.ts`) → `/evaluate`, adres → PATCH `lat/lon`.
+  Po poprawce etykiety przez operatora dashboard też wysyła wynik reguł, bo backend sam reguł nie przelicza.
+  Do zastąpienia przez prawdziwy potok (Whisper, LLM, basal-omni, `backend/app/rules.py`).
+- `uvicorn` potrzebuje biblioteki `websockets` (albo `uvicorn[standard]`), inaczej `/ws` zwraca 404.
