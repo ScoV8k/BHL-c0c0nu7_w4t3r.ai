@@ -147,3 +147,22 @@
 - `data/eval/*.json`: 10 syntetycznych transkrypcji napisanych przez zespół (3 sceny demo z dokumentu architektury + trudne przypadki: poprawka adresu, brak adresu, halucynacje Whispera, wiele osób). Adresy to prawdziwe ulice Warszawy, zdarzenia są fikcyjne.
 
 - **Potok AI zapisuje wynik i działa w tle** (K1): `ai/worker.py` odpytuje backend (polling co 3 s, prosto i bez zmian w backendzie) zamiast webhooka. Jedna ścieżka zapisu: wynik idzie przez `POST /incidents/{id}/evaluate` z tokenem agenta. Powód pollingu: nie dotykamy backendu ani Whispera, a opóźnienie 3-6 s jest pomijalne wobec czasu LLM.
+
+## Demo workflow z dashboardu (branch feature/demo-workflow)
+- **„Nowe zgłoszenie” = nagranie przez cały workflow w backendzie**: `POST /simulation/call` losuje plik z `data/audio`, Whisper
+  (faster-whisper, model `BHL_WHISPER_MODEL`, domyślnie small, CPU int8) oddaje segmenty na bieżąco, każdy idzie jako fragment
+  (`repo.ingest_transcript`), potem potok AI i `evaluate_with_rules` (geokoder, ETA, reguły, wolontariusze). Zadanie w wątku w tle,
+  stan w `GET /simulation/jobs/{id}`; dashboard odpytuje go co sekundę. Rozmowa wpisywana ręcznie i sceny skryptowe zostały w menu.
+- **Plan B potoku AI** (`ai/fallback.py`): gdy Ollama albo basal-omni nie działa, streszczenie, adres i etykiety (11 osi) liczymy ze
+  słów kluczowych, z niską pewnością dla wartości domyślnych. Dashboard mówi wprost, który silnik zadziałał
+  („plan B: słowa kluczowe”). `BHL_SIM_AI=inline|fallback|worker`; przy `worker` symulacja robi tylko Whispera, a ocenę `ai.worker`
+  (nie uruchamiać workera razem z `inline`, bo zgłoszenie zostanie ocenione dwa razy). basal włączamy przez `BASAL_URL`
+  (domyślny port basala 8000 koliduje z API).
+- **Nagrania demo**: `data/scripts/make_demo_audio.py` czyta linie D:/Z: z `rozmowy_testowe.txt` systemowym TTS (Windows: polski głos
+  Paulina, macOS: `say -v Zosia`). Prawdziwe nagrania zespołu o tych samych nazwach mają pierwszeństwo (skrypt ich nie nadpisuje).
+- **Rozmowa z wolontariuszem to mock** (`POST /simulation/volunteer`): backend nie prowadzi quizu SMS, więc pytania i odpowiedzi są
+  skryptem (te same pytania co `dashboard/src/sms/quiz.ts`), a profil zapisuje się przez `update_volunteer_profile`, zgodę i aktywację.
+  START, TAK i KONIEC idą przez prawdziwe `repo.handle_sms`, więc przydział, zamknięcie zgłoszenia i audyt liczy backend.
+  Odpowiedzi quizu są dobrane do zadania (wymagane umiejętności), a wolontariusz mieszka ok. 1 km od zgłoszenia.
+- Wolontariusze z seeda mają gotowy profil z quizu (odpowiedzi, rejon, ograniczenia), żeby kolumna „Rejon” i profil nie były puste.
+- `requirements.txt`: `uvicorn[standard]` zamiast `uvicorn` (bez biblioteki websocket `/ws` zwraca 404 i dashboard nie odświeża się sam).

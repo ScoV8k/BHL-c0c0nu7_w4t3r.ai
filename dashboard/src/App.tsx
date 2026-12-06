@@ -1,5 +1,5 @@
 import * as React from "react"
-import { MessageSquarePlusIcon, PlayIcon, SearchIcon } from "lucide-react"
+import { LoaderIcon, MessageSquarePlusIcon, PlayIcon, SearchIcon } from "lucide-react"
 
 import { DemoControls } from "@/components/demo-controls"
 import { IconRail, type View } from "@/components/icon-rail"
@@ -28,6 +28,7 @@ import { useBackend } from "@/api/use-backend"
 import { actions } from "@/api/actions"
 import { ApiError } from "@/api/client"
 import { useApiCalls } from "@/api/use-api-calls"
+import { describeJob, useSimJobs } from "@/api/use-sim-jobs"
 import { NewCallPanel } from "@/components/new-call-panel"
 import { DataModeBadge } from "@/components/data-mode-badge"
 import { applyFilters, DEFAULT_FILTERS, type IncidentFilters } from "@/lib/incident-filters"
@@ -200,6 +201,25 @@ export default function App() {
     )
   }
   const volunteers = live ? backend.volunteers : vol.volunteers
+  // Demo workflow w backendzie: nagranie -> Whisper -> AI -> reguły; rozmowa SMS z wolontariuszem (mock).
+  const [audioFiles, setAudioFiles] = React.useState<string[]>([])
+  React.useEffect(() => {
+    if (!live) return
+    actions
+      .audioFiles()
+      .then((r) => setAudioFiles(r.files))
+      .catch(() => setAudioFiles([]))
+  }, [live])
+  const simJobs = useSimJobs({
+    refresh,
+    onIncident: (id) => {
+      setNewCall(false)
+      setView((v) => (v === "wolontariusze" ? "zgloszenia" : v))
+      setSelectedId(id)
+    },
+    onVolunteer: setSelectedVolunteerId,
+    onError: setNotice,
+  })
   const playRegistration = useRegistrationScript((id, text) => {
     const r = vol.sendSms(id, text)
     if (id == null && r.id != null) setSelectedVolunteerId(r.id)
@@ -256,15 +276,16 @@ export default function App() {
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={playRegistration}
-                      disabled={live}
+                      onClick={live ? simJobs.startVolunteer : playRegistration}
+                      disabled={live && simJobs.running}
                       title={
                         live
-                          ? "W trybie bazy quiz i zgodę prowadzi agent (backend obsługuje START i komendy zadania)"
+                          ? "Przykładowa rozmowa SMS (mock): START, zgoda, quiz, profil, potem zadanie: powiadomienie, TAK, KONIEC (komendy obsługuje backend)"
                           : "Plan B: odtwarza gotową rejestrację (te same reguły co ręczne SMS-y)"
                       }
                     >
-                      <PlayIcon /> Odtwórz rejestrację
+                      {live && simJobs.running ? <LoaderIcon className="animate-spin" /> : <PlayIcon />}{" "}
+                      {live ? "Rozmowa z wolontariuszem" : "Odtwórz rejestrację"}
                     </Button>
                   </div>
                 ) : (
@@ -278,6 +299,9 @@ export default function App() {
                     }}
                     overloaded={live ? liveLoad : fleet.overloaded}
                     onToggleLoad={live ? toggleLiveLoad : () => fleet.setOverloaded((v) => !v)}
+                    audioFiles={audioFiles}
+                    onRecordedCall={live ? simJobs.startCall : undefined}
+                    busy={simJobs.running}
                   />
                 )}
               </div>
@@ -401,6 +425,16 @@ export default function App() {
               </aside>
             )}
           </div>
+          {simJobs.job && (
+            // Postęp symulacji w backendzie (Whisper, AI, reguły / SMS-y wolontariusza).
+            <div
+              role="status"
+              className="fixed bottom-6 left-24 z-50 flex max-w-md items-center gap-2 rounded-lg bg-neutral-900 px-4 py-2 text-sm text-white shadow-lg dark:bg-neutral-100 dark:text-neutral-900"
+            >
+              {simJobs.running && <LoaderIcon className="size-4 shrink-0 animate-spin" aria-hidden="true" />}
+              {describeJob(simJobs.job)}
+            </div>
+          )}
           {notice && (
             // Błąd zapisu w API (np. 409, 403, 422): krótki komunikat, bez okna dialogowego.
             <div

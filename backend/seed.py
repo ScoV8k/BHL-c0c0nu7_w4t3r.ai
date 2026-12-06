@@ -95,6 +95,15 @@ INCIDENTS = [
 ]
 
 
+def _profile(skills, lat, lon):
+    """Profil jak po rozmowie SMS (quiz w backend/app/simulation.py): odpowiedzi, dostępność, ograniczenia, rejon."""
+    from backend.app.simulation import DISTRICTS, _answers
+    letters, _ = _answers(skills)
+    rejon = min(DISTRICTS, key=lambda d: repo.distance_km(lat, lon, d[1], d[2]))[0]
+    return {"dostepnosc": "o każdej porze", "ograniczenia": "brak", "rejon": rejon, "uwagi": "dane testowe",
+            "quiz": dict(zip(["pierwsza_pomoc", "samochod", "dostepnosc", "zasieg", "zadania", "ograniczenia"], letters))}
+
+
 def jitter(rng, m):
     d = m / 111_000
     return CENTER[0] + rng.uniform(-d, d), CENTER[1] + rng.uniform(-d, d) * 1.6
@@ -128,7 +137,7 @@ def run(seed=42, reset=False):
             lat, lon = jitter(rng, 2500)
             repo.update_volunteer_profile(vid, "seed", c=c, name=f"Wolontariusz {i + 1}", labels=sk, lat=lat, lon=lon,
                                           max_distance_km=8, trust_level=1 + i % 3,
-                                          profile={"dostepnosc": "caly dzien", "uwagi": "dane testowe"})
+                                          profile=_profile(sk, lat, lon))
             repo.record_consent(vid, "seed", c=c)
             repo.activate_volunteer(vid, "seed", c=c)
         # zgłoszenia

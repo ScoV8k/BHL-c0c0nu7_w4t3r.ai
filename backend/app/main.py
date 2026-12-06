@@ -8,7 +8,7 @@ from fastapi import Depends, FastAPI, WebSocket, WebSocketDisconnect, Request
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field
-from . import auth, db, repo
+from . import auth, db, repo, simulation
 from .auth import Principal
 
 # Błędy domenowe -> kod HTTP. ApprovalRequired przed RuleViolation (podklasa).
@@ -295,6 +295,36 @@ def simulation_load(b: LoadIn, p: Principal = Depends(auth.operator_only)):
     """Przycisk "zwiększ obciążenie" (scena C): zajmuje wolne jednostki typu `type` na `busy_min` minut (symulacja);
     action=reset zwalnia tylko sztucznie zajęte. Potem POST /incidents/{id}/reevaluate."""
     return repo.set_load(b.action, b.type, b.busy_min, p.actor(b.actor))
+
+
+class SimCallIn(BaseModel):
+    audio: Optional[str] = None                   # nazwa pliku z data/audio; brak = losowy
+
+
+class SimVolunteerIn(BaseModel):
+    task: bool = True                             # po rejestracji: zadanie (powiadomienie, TAK, KONIEC)
+
+
+@app.get("/simulation/audio", dependencies=[Depends(auth.principal)])
+def simulation_audio():
+    return {"files": simulation.list_audio()}
+
+
+@app.post("/simulation/call", dependencies=[Depends(auth.operator_only)])
+def simulation_call(b: SimCallIn):
+    """Przycisk "Nowe zgłoszenie z nagrania": Whisper na pliku audio -> potok AI -> reguły (w tle). Zwraca zadanie."""
+    return simulation.start_call(b.audio)
+
+
+@app.post("/simulation/volunteer", dependencies=[Depends(auth.operator_only)])
+def simulation_volunteer(b: SimVolunteerIn):
+    """Przycisk "Rozmowa z wolontariuszem": zmockowana rejestracja SMS i jedno zadanie (w tle). Zwraca zadanie."""
+    return simulation.start_volunteer(b.task)
+
+
+@app.get("/simulation/jobs/{job_id}", dependencies=[Depends(auth.principal)])
+def simulation_job(job_id: str):
+    return simulation.get_job(job_id)
 
 
 # ---- wolontariusze

@@ -39,4 +39,22 @@ export const actions = {
   reevaluate: (id: number) => api.post(`/incidents/${id}/reevaluate?actor=${OPERATOR}`, {}),
   // "Zwiększ obciążenie" (scena C): backend zajmuje wolne karetki na czas symulacji; reset zwalnia tylko te.
   load: (action: "increase" | "reset") => api.post("/simulation/load", { action, type: "karetka", actor: OPERATOR }),
+  // Demo workflow: nagranie z data/audio -> Whisper -> potok AI -> reguły (backend, w tle). Brak nazwy = losowe.
+  audioFiles: () => api.get<{ files: string[] }>("/simulation/audio"),
+  simCall: (audio?: string) => api.post<SimJob>("/simulation/call", { audio: audio ?? null }),
+  // Zmockowana rozmowa SMS z nowym wolontariuszem: rejestracja, quiz, zadanie (TAK, KONIEC).
+  simVolunteer: (task = true) => api.post<SimJob>("/simulation/volunteer", { task }),
+  simJob: (id: string) => api.get<SimJob>(`/simulation/jobs/${id}`),
+}
+
+export type SimJob = {
+  id: string
+  kind: "call" | "volunteer"
+  state: "running" | "done" | "error"
+  step: string
+  incident_id: number | null
+  volunteer_id: number | null
+  error: string | null
+  engine: string | null // llm+basal | llm+keywords | keywords (plan B)
+  audio?: string
 }
