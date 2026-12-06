@@ -7,7 +7,6 @@ import { IncidentFiltersBar } from "@/components/incident-filters-bar"
 import { IncidentMap } from "@/components/incident-map"
 import { IncidentPanel } from "@/components/incident-panel"
 import { IncidentTable } from "@/components/incident-table"
-import { KpiView } from "@/components/kpi-view"
 import { ThemeProvider } from "@/components/theme-provider"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { INCIDENTS, UNITS } from "@/data/incidents"
@@ -17,7 +16,6 @@ import { useCallSimulator } from "@/sim/use-call-simulator"
 const TITLE: Record<View, string> = {
   zgloszenia: "Zgłoszenia",
   mapa: "Mapa zgłoszeń",
-  kpi: "Najważniejsze KPI",
 }
 
 export default function App() {
@@ -58,7 +56,7 @@ export default function App() {
     [],
   )
   const selected = incidents.find((i) => i.id === selectedId) ?? null
-  const showPanel = selected != null && view !== "kpi"
+  const showPanel = selected != null
 
   return (
     <ThemeProvider>
@@ -76,14 +74,12 @@ export default function App() {
                   onToggleLoad={() => setOverloaded((v) => !v)}
                 />
               </div>
-              {view !== "kpi" && (
-                <IncidentFiltersBar
-                  filters={filters}
-                  onChange={setFilters}
-                  shown={visible.length}
-                  total={incidents.length}
-                />
-              )}
+              <IncidentFiltersBar
+                filters={filters}
+                onChange={setFilters}
+                shown={visible.length}
+                total={incidents.length}
+              />
               {view === "zgloszenia" && (
                 <IncidentTable
                   incidents={visible}
@@ -104,7 +100,6 @@ export default function App() {
                   />
                 </div>
               )}
-              {view === "kpi" && <KpiView incidents={incidents} units={units} />}
             </main>
             {showPanel && (
               <aside className="w-[440px] shrink-0 border-l">

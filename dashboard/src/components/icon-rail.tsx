@@ -1,7 +1,6 @@
 import * as React from "react"
 import {
   BoxesIcon,
-  ChartColumnIcon,
   MapIcon,
   TableIcon,
   MessageSquareIcon,
@@ -14,12 +13,11 @@ import { SettingsDialog } from "@/components/settings-dialog"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 
-export type View = "zgloszenia" | "mapa" | "kpi"
+export type View = "zgloszenia" | "mapa"
 
 const VIEWS: { view: View; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { view: "zgloszenia", label: "Zgłoszenia", icon: TableIcon },
   { view: "mapa", label: "Mapa", icon: MapIcon },
-  { view: "kpi", label: "Najważniejsze KPI", icon: ChartColumnIcon },
 ]
 // Miejsce na kolejne widoki (jeszcze nie działają).
 const LATER = [
