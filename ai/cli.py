@@ -4,7 +4,8 @@
   python -m ai.cli --audio data/audio/rozmowa.wav --window 8
   python -m ai.cli --sms "Zalało piwnicę, Wał Miedzeszyński 401, nikt nie jest ranny"
   python -m ai.cli --incident 14                          # rozmowa z bazy (repo.get_llm_input)
-  python -m ai.cli --incident 14 --api http://localhost:8000
+  python -m ai.cli --incident 14 --api http://localhost:8000 --send   # zapisz wynik w backendzie (token: BHL_AGENT_TOKEN)
+  python -m ai.worker --api http://localhost:8000                   # w tle: po rozmowie i SMS-ie sam uruchamia potok
 
 Wyniki (PipelineResult) idą na stdout jako JSON, logi na stderr.
 """
@@ -48,6 +49,7 @@ def main() -> int:
     src.add_argument("--sms", help="treść SMS obywatela")
     src.add_argument("--incident", type=int, help="zgłoszenie z bazy: cała rozmowa naraz")
     ap.add_argument("--api", help="adres backendu; bez niego --incident czyta bazę przez repo")
+    ap.add_argument("--send", action="store_true", help="z --incident: wyślij wynik na POST /incidents/{id}/evaluate")
     ap.add_argument("--window", type=float, default=8.0, help="długość fragmentu audio w sekundach")
     ap.add_argument("--model", help="nadpisuje CLEANER_MODEL")
     ap.add_argument("--final", action="store_true", help="wypisz tylko wynik po ostatnim fragmencie")
@@ -64,11 +66,17 @@ def main() -> int:
     pipe = Pipeline(cleaner=cleaner, classifier=classifier)
 
     if args.incident is not None:
-        from .backend_io import clean_incident, evaluate_payload
+        from .backend_io import clean_incident, evaluate_payload, send_evaluation
 
         res = clean_incident(args.incident, pipe, args.api)
         print(res.model_dump_json(indent=2))
-        logging.info("POST /incidents/%d/evaluate (nie wysłano): %s", args.incident, evaluate_payload(res))
+        if args.send:
+            if not args.api:
+                ap.error("--send wymaga --api (zapis tylko przez API backendu)")
+            out = send_evaluation(args.incident, res, args.api)
+            logging.info("wysłano na POST /incidents/%d/evaluate, status zgłoszenia: %s", args.incident, (out.get("rules") or {}).get("priority"))
+        else:
+            logging.info("POST /incidents/%d/evaluate (nie wysłano, dodaj --send): %s", args.incident, evaluate_payload(res))
         return 0
 
     if args.sms:

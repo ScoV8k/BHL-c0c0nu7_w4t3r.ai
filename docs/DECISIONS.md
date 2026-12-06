@@ -145,3 +145,5 @@
 
 ### Zbiory danych
 - `data/eval/*.json`: 10 syntetycznych transkrypcji napisanych przez zespół (3 sceny demo z dokumentu architektury + trudne przypadki: poprawka adresu, brak adresu, halucynacje Whispera, wiele osób). Adresy to prawdziwe ulice Warszawy, zdarzenia są fikcyjne.
+
+- **Potok AI zapisuje wynik i działa w tle** (K1): `ai/worker.py` odpytuje backend (polling co 3 s, prosto i bez zmian w backendzie) zamiast webhooka. Jedna ścieżka zapisu: wynik idzie przez `POST /incidents/{id}/evaluate` z tokenem agenta. Powód pollingu: nie dotykamy backendu ani Whispera, a opóźnienie 3-6 s jest pomijalne wobec czasu LLM.
