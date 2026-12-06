@@ -13,3 +13,5 @@ claude.md
 .claude/skills/review-branch/references/project-spec.md
 # lokalne raporty z review (nie dla zespołu)
 docs/reviews/
+# lokalna konfiguracja Claude Code (agenci, skille)
+.claude/
