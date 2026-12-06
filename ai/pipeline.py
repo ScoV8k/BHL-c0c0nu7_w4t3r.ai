@@ -141,7 +141,7 @@ class Pipeline:
                 log.error("basal-omni: %s", e)
                 labels, merge_flags = {}, merge_flags + ["basal_error"]
             # Dwa źródła liczby osób: cleaner (z cytatem) i basal. Różnicę tylko zgłaszamy; wybór należy do reguł.
-            pos = labels.get("poszkodowani")
+            pos = labels.get("injured_people")
             if pos is not None and fields.victims.value is not None and pos.value != fields.victims.value:
                 merge_flags = merge_flags + ["victims_basal_mismatch"]
             result = PipelineResult(

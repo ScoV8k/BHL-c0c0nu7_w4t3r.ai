@@ -31,11 +31,11 @@ def test_classifier_labels_are_attached(make_cleaner):
     class Basal:
         def classify(self, inp):
             assert inp.fields["address"] == "Długa 12"
-            return {"zagrozenie_zycia": Label(value=True, confidence=0.87)}
+            return {"life_danger": Label(value=True, confidence=0.87)}
 
     cleaner, _ = make_cleaner([ADDR])
     r = Pipeline(cleaner=cleaner, classifier=Basal()).on_chunk(1, 1, "sąsiad leży długa dwanaście")
-    assert r.labels["zagrozenie_zycia"].confidence == 0.87
+    assert r.labels["life_danger"].confidence == 0.87
 
 
 def test_classifier_error_does_not_stop_pipeline(make_cleaner):
