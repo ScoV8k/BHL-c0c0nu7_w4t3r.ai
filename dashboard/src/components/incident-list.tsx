@@ -118,13 +118,8 @@ export function IncidentList({
           <IncidentFiltersBar filters={filters} onChange={onFiltersChange} />
         </div>
       </div>
-      <div
-        className={cn(
-          "min-h-0 flex-1 overflow-y-auto px-6 pb-6",
-          // Bez mapy: karty zawijane w rzędy; rząd ma wysokość najwyższej karty, więc nic nie nachodzi.
-          expanded ? "flex flex-wrap content-start items-start gap-3" : "flex flex-col gap-3",
-        )}
-      >
+      {/* Jedna karta na wiersz; bez mapy karty po prostu rozciągają się na całą szerokość. */}
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-6 pb-6">
         {visible.map((incident) => (
           <IncidentCard
             key={incident.id}
@@ -132,10 +127,6 @@ export function IncidentList({
             expanded={incident.id === selectedId}
             onToggle={() => onSelect(incident.id === selectedId ? null : incident.id)}
             onChange={(patch) => onChange(incident.id, patch)}
-            // Bez mapy: zwinięte karty po ok. 400 px, rozwinięta na cały rząd.
-            className={
-              expanded ? (incident.id === selectedId ? "basis-full" : "min-w-0 grow basis-[400px]") : undefined
-            }
             cardRef={(el) => {
               if (el) cardRefs.current.set(incident.id, el)
               else cardRefs.current.delete(incident.id)
