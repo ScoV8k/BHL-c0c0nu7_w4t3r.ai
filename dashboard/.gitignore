@@ -23,8 +23,6 @@ dist-ssr
 *.sln
 *.sw?
 
-# Plik mapy offline (duży, generowany: npm run map:extract)
-public/map/*.pmtiles
 # Narzędzie do wycinania mapy (pobierane osobno)
 pmtiles.exe
 pmtiles

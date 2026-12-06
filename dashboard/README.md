@@ -11,7 +11,8 @@ npm run dev        # http://localhost:5173
 
 Mapa nie korzysta z internetu. Podkład to jeden plik `public/map/warszawa.pmtiles`
 (wektorowy, ten sam plik dla trybu jasnego i ciemnego), rysowany przez `protomaps-leaflet`.
-Plik nie jest w repo (jest duży) - trzeba go wygenerować raz, zanim zniknie internet:
+Plik jest w repo (ok. 61 MB), więc po `git pull` mapa działa od razu.
+Aby wygenerować go od nowa (np. nowsze dane lub inny obszar):
 
 1. Pobierz narzędzie `pmtiles` (go-pmtiles) dla swojego systemu (Windows na Intel/AMD: `Windows_x86_64`, nie `arm64`):
    https://github.com/protomaps/go-pmtiles/releases i wypakuj `pmtiles.exe` do `dashboard/`.
