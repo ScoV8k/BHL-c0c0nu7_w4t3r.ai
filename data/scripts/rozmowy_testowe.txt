@@ -1,0 +1,157 @@
+ROZMOWY TESTOWE 112 - SCENARIUSZ POWODZI, WARSZAWA (dane fikcyjne)
+===================================================================
+
+JAK NAGRYWAĆ
+- Dwie osoby: D = dyspozytor 112, Z = zgłaszający. Czytajcie naturalnie, nie jak z kartki.
+  Można skracać i się powtarzać, jak w prawdziwej rozmowie, ale liczby i adresy mówcie tak, jak jest napisane.
+- Jeden plik na rozmowę: data/audio/R1.wav, R2.wav itd. (mono, najlepiej 16 kHz; telefon lub dyktafon wystarczy).
+- Linie zaczynające się od "D:" i "Z:" to tekst wzorcowy do liczenia błędów transkrypcji (WER).
+  Linie "[...]" to wskazówki dla nagrywających i oczekiwane wyniki dla agenta - nie czytać ich na głos.
+- Mieszajcie warunki: R1-R4 w ciszy, R5 z szumem (włączony kran, wiatr, radio), R6 szybko i nerwowo,
+  R7 cicho i powoli (senior), R8 przez głośnik telefonu.
+- Numery telefonów w tekście to fikcyjne numery testowe.
+
+Powiązania: R2 i R3 dotyczą TEGO SAMEGO zdarzenia (test deduplikacji), R3 podaje nieco inny numer budynku
+(test sprzecznych lokalizacji). R5 sama sobie zaprzecza w adresie.
+
+-------------------------------------------------------------------
+R1  Pilne: osoba odcięta przez wodę
+[czas: godz. 14:02 | głos: kobieta, zdenerwowana, ale zrozumiała | warunki: cisza]
+[oczekiwane: hazard=water, P1, opcja 1 (tylko służby), adres: ulica Solec 18, 2 osoby (matka i syn 8 lat),
+ woda rośnie, zgłaszająca na miejscu, osoby narażone: dziecko]
+-------------------------------------------------------------------
+D: Numer alarmowy 112, słucham.
+Z: Dzień dobry, błagam o pomoc, woda wchodzi nam do mieszkania i nie możemy wyjść z klatki.
+D: Proszę spokojnie. Gdzie się pan... gdzie się pani znajduje? Proszę podać dokładny adres.
+Z: Ulica Solec osiemnaście, mieszkanie trzy, to jest parter.
+D: Solec osiemnaście, mieszkanie trzy, w Warszawie. Czy ktoś jest ranny?
+Z: Nie, ale jestem z synem, on ma osiem lat, a woda jest już do kolan i cały czas przybywa.
+D: Czy może pani wejść wyżej, na piętro?
+Z: Klatka jest zalana, schody w dół są pod wodą, a na górę drzwi są zamknięte na klucz od sąsiada, którego nie ma.
+D: Rozumiem. Jak szybko woda przybywa?
+Z: Bardzo szybko, jeszcze dziesięć minut temu było do kostek.
+D: Proszę zabrać syna na najwyższe suche miejsce, na przykład na krzesło lub stół, i nie wchodzić do wody. Wysyłam ratowników. Proszę nie rozłączać się.
+Z: Dobrze, dziękuję, proszę się pośpieszyć.
+D: Jak się pani nazywa i pod jakim numerem do pani oddzwonić?
+Z: Anna Kowalska, sześćset sto dwadzieścia trzy, czterysta pięćdziesiąt sześć, siedemset osiemdziesiąt dziewięć.
+D: Dziękuję, pani Anno. Zespół jest w drodze.
+
+-------------------------------------------------------------------
+R2  Zalana piwnica, starsza osoba (pierwsze zgłoszenie zdarzenia)
+[czas: godz. 14:10 | głos: mężczyzna, 60+ | warunki: cisza]
+[oczekiwane: hazard=water, P2, opcja 2 (służby + wolontariusze), adres: Wał Miedzeszyński 45,
+ 1 osoba, woda w piwnicy i rośnie, osoba narażona: senior z chorobą serca, zgłaszający na miejscu]
+-------------------------------------------------------------------
+D: Numer alarmowy 112, słucham.
+Z: Dzień dobry, mam zalaną piwnicę, a w niej jest piec i skrzynka z prądem.
+D: Gdzie to jest? Proszę o adres.
+Z: Wał Miedzeszyński czterdzieści pięć, to taki dom jednorodzinny przy samym wale.
+D: Czy ktoś jest w niebezpieczeństwie?
+Z: Mieszkam sam, mam siedemdziesiąt dwa lata i chorobę serca. Boję się, że woda dojdzie do parteru.
+D: Jak wysoko jest woda w piwnicy?
+Z: Do połowy schodów, a jeszcze godzinę temu było sucho.
+D: Czy czuje pan zapach gazu albo iskrzy coś w piwnicy?
+Z: Gazu nie czuję, ale licznik prądu jest na dole i nie wiem, czy mam go wyłączyć.
+D: Proszę nie schodzić do piwnicy i niczego tam nie dotykać. Jeśli może pan, wyłączyć główny bezpiecznik na parterze, na sucho. Wyślemy pomoc.
+Z: Dziękuję bardzo. Mój numer to sześćset dwadzieścia dwa, trzysta trzy, czterysta cztery.
+
+-------------------------------------------------------------------
+R3  To samo zdarzenie, drugi zgłaszający, inny numer domu
+[czas: godz. 14:24 | głos: kobieta, sąsiadka | warunki: cisza]
+[oczekiwane: DUPLIKAT R2 (ten sam typ, poniżej 300 m, w ciągu 60 min), adres: Wał Miedzeszyński 47 -
+ niespójność numeru z R2 (45 vs 47) powinna zostać zasygnalizowana, nie obniżać priorytetu]
+-------------------------------------------------------------------
+D: Numer alarmowy 112, słucham.
+Z: Dzień dobry, dzwonię w sprawie sąsiada. Woda z wału zalewa nam podwórka, a on mieszka sam i ma słabe serce.
+D: Proszę podać adres.
+Z: Wał Miedzeszyński czterdzieści siedem, a sąsiad mieszka w domu obok, chyba pod czterdzieści pięć.
+D: Czy jest pani na miejscu?
+Z: Tak, stoję przed domem. Woda sięga już do progu u niego.
+D: Czy sąsiad jest w domu i czy da się z nim porozmawiać?
+Z: Jest w domu, rozmawiałam z nim przez okno. Nie ma siły się wyprowadzić.
+D: Proszę zostać z nim i trzymać się z dala od wody. Pomoc już jedzie w tamtą okolicę.
+Z: Dobrze, dziękuję.
+
+-------------------------------------------------------------------
+R4  Brak wody pitnej, niskie ryzyko
+[czas: godz. 14:35 | głos: mężczyzna, spokojny | warunki: cisza]
+[oczekiwane: hazard=supplies, P3, opcja 3 (wolontariusze), adres: ulica Targowa 27,
+ 4 osoby, w tym niemowlę, brak bezpośredniego zagrożenia; brakujące dane: kontakt do drugiej osoby dorosłej]
+-------------------------------------------------------------------
+D: Numer alarmowy 112, słucham.
+Z: Dzień dobry, nie dzwonię w sprawie zagrożenia życia, tylko potrzebuję pomocy z wodą pitną.
+D: Proszę mówić, co się stało.
+Z: Od wczoraj nie mamy wody w kranie, w bloku jest awaria po zalaniu. Mamy w domu niemowlę i dwie starsze osoby.
+D: Gdzie pan mieszka?
+Z: Ulica Targowa dwadzieścia siedem, trzecie piętro, ale klatka jest sucha, nic nam nie grozi.
+D: Czy ktoś ma problemy zdrowotne?
+Z: Nie, wszyscy są zdrowi, po prostu zabrakło nam wody butelkowanej dla dziecka.
+D: Rozumiem. Przekażę zgłoszenie do wolontariuszy, którzy rozwożą wodę. Czy może pan podać numer telefonu?
+Z: Sześćset pięćdziesiąt jeden, dwieście dwadzieścia dwa, trzysta trzydzieści trzy.
+
+-------------------------------------------------------------------
+R5  Szum w tle, adres sam sobie przeczy
+[czas: godz. 14:41 | głos: kobieta, mówi głośno nad szumem | warunki: SZUM - włączony kran/wiatr/radio]
+[oczekiwane: hazard=water, P2, adres NIEPEWNY: zgłaszająca najpierw mówi "Grochowska", potem poprawia na "Grochowska 114"
+ i dodaje, że to róg z Kordeckiego; lokalizacja ma mieć niską pewność i trafić do pytań uzupełniających]
+-------------------------------------------------------------------
+D: Numer alarmowy 112, słucham.
+Z: Halo, halo, słychać mnie? Woda wylała z rzeki, auto stoi w wodzie na ulicy!
+D: Słyszę panią słabo. Gdzie to jest?
+Z: Na Grochowskiej, to znaczy na Puławskiej, nie, na Grochowskiej, sto czternaście.
+D: Czy to Grochowska sto czternaście, róg którejś ulicy?
+Z: Tak, róg Kordeckiego. Auto wjechało w wodę i silnik zgasł.
+D: Czy ktoś jest w samochodzie?
+Z: Siedzi mąż w środku, ale woda sięga do drzwi, nie chce wysiąść.
+D: Niech pan wyjdzie z samochodu na chodnik, jeśli woda nie jest powyżej kolan. Proszę nie wchodzić do nurtu.
+Z: Dobrze, powiem mu. Proszę przysłać kogoś.
+
+-------------------------------------------------------------------
+R6  Szybko i nerwowo, zdarzenie medyczne
+[czas: godz. 14:52 | głos: mężczyzna, bardzo szybko, przerywa | warunki: cisza]
+[oczekiwane: hazard=medical, P1, opcja 1, adres: ulica Marszałkowska 100, 1 osoba nieprzytomna, nie oddycha,
+ zgłaszający na miejscu; w tle nawiązanie do powodzi (osoba wyciągnięta z wody)]
+-------------------------------------------------------------------
+D: Numer alarmowy 112, słucham.
+Z: Nieprzytomny, ktoś nieprzytomny, wyciągnęliśmy go z wody, nie oddycha!
+D: Proszę spokojnie, gdzie jesteście?
+Z: Marszałkowska sto, przy przystanku, na chodniku!
+D: Czy mężczyzna oddycha? Czy ma puls?
+Z: Nie, nie oddycha, nie ma pulsu, jest zimny!
+D: Zaczynamy resuscytację. Proszę położyć go na plecach na twardym podłożu. Dłonie na środek klatki piersiowej, uciskajcie mocno, dwa uciski na sekundę.
+Z: Już uciskam, ktoś mi pomaga!
+D: Karetka jest w drodze, nie przerywajcie uciskania aż do jej przyjazdu.
+Z: Dobrze, liczę, jeden, dwa, trzy...
+
+-------------------------------------------------------------------
+R7  Senior, cicho i powoli, prośba o informację
+[czas: godz. 15:05 | głos: starsza kobieta, cicho, powoli | warunki: cisza]
+[oczekiwane: hazard=info, P4, opcja 3, adres: ulica Nowy Świat 12 (ale nie jest w strefie ewakuacji), 
+ potrzeba: informacja o ewakuacji, bez zagrożenia]
+-------------------------------------------------------------------
+D: Numer alarmowy 112, słucham.
+Z: Dzień dobry, bardzo przepraszam, że przeszkadzam. Słyszałam w radiu, że mają ewakuować ludzi z naszej okolicy.
+D: Gdzie pani mieszka?
+Z: Nowy Świat dwanaście, czwarte piętro, ale ja mam kłopot z chodzeniem po schodach.
+D: Czy jest pani teraz w bezpośrednim niebezpieczeństwie?
+Z: Nie, u nas jest sucho. Chcę tylko wiedzieć, czy muszę gdzieś iść.
+D: Pani adres nie jest obecnie w strefie ewakuacji. Wolontariusz może do pani zadzwonić i pomóc w razie potrzeby. Czy poda pani numer?
+Z: Sześćset siedemdziesiąt jeden, dwieście, dziewięćdziesiąt, trzydzieści cztery.
+D: Dziękuję, wszystko zapisałem.
+
+-------------------------------------------------------------------
+R8  Przez głośnik, mienie i worki z piaskiem
+[czas: godz. 15:18 | głos: mężczyzna, telefon na głośniku, lekki pogłos | warunki: głośnik]
+[oczekiwane: hazard=property, P3, opcja 3, adres: ulica Radzymińska 210, zalewany garaż i sklep,
+ brak osób poszkodowanych, potrzeba: worki z piaskiem, wolontariusze do pomocy fizycznej (limit: bez wchodzenia do wody powyżej kolan)]
+-------------------------------------------------------------------
+D: Numer alarmowy 112, słucham.
+Z: Dzień dobry, prowadzę mały sklep na Radzymińskiej, numer dwieście dziesięć. Woda zaczyna wlewać się do garażu i na zaplecze.
+D: Czy ktoś jest w środku?
+Z: Nie, wszyscy wyszliśmy, nikomu nic nie jest. Chodzi o towar i sprzęt.
+D: Czy woda przybywa?
+Z: Powoli, ale jeśli nie zabezpieczymy wejścia, to w godzinę będzie metr.
+D: Rozumiem. Czego pan potrzebuje?
+Z: Worków z piaskiem, ze trzydzieści, i kilku osób do układania.
+D: Nikt nie będzie wchodził do wody powyżej kolan. Przekażę do wolontariuszy, otrzyma pan SMS z potwierdzeniem.
+Z: W porządku, dziękuję. Mój numer to sześćset osiemdziesiąt jeden, czterysta, pięćdziesiąt, sześćdziesiąt.
