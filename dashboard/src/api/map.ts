@@ -104,6 +104,7 @@ export function incident(r: Row): Incident {
   const raw: Row = r.labels ?? {}
   return {
     awaitingAi: Object.keys(raw).length === 0,
+    hasSummary: !!r.summary,
     extraLabels: Object.entries(raw)
       .filter(([k]) => !CORE.has(k))
       .map(([key, x]) => ({ key, value: x.value, confidence: x.confidence ?? 0, operator: x.source === "operator" })),

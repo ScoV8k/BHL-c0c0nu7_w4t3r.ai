@@ -405,7 +405,7 @@ export function IncidentDetails({
           <SectionLabel>Streszczenie</SectionLabel>
           {incident.awaitingAi && <AwaitingAi />}
         </div>
-        {!incident.awaitingAi && (
+        {(!incident.awaitingAi || incident.hasSummary) && (
           <p className={cn("-mx-1 px-1 text-sm leading-relaxed", summaryFlash && "value-flash")}>{incident.summary}</p>
         )}
         {!incident.callActive && incident.transcript.length > 0 && (
