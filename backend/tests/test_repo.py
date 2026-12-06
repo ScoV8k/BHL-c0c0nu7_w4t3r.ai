@@ -1,4 +1,5 @@
 """Podstawowe zapytania i reguły warstwy repo."""
+import math
 import pytest
 from backend.app import repo, db
 
@@ -15,6 +16,15 @@ def test_transcript_assembled_in_order(empty_db):
     cid = repo.create_call("+48111")
     repo.add_chunk(cid, 2, "drugi"); repo.add_chunk(cid, 1, "pierwszy")
     assert repo.get_transcript(cid) == "pierwszy drugi"
+
+
+def test_call_summary_overwritten(empty_db):
+    cid = repo.create_call()
+    assert repo.get_call(cid)["summary"] is None
+    repo.set_call_summary(cid, "woda w piwnicy"); repo.set_call_summary(cid, "woda w piwnicy, Solec 18")
+    assert repo.get_call(cid)["summary"] == "woda w piwnicy, Solec 18"
+    with pytest.raises(repo.NotFound):
+        repo.set_call_summary(999, "x")
 
 
 def test_chunk_unknown_call(empty_db):
@@ -168,10 +178,11 @@ def test_send_volunteers_overbooks_and_sms_flow(empty_db):
     iid = _incident(volunteers_needed=2)
     vids = [_vol(f"+48{i}", lat=LAT + i * 0.001) for i in range(5)]
     res = repo.request_send_volunteers(iid)
+    n = math.ceil(2 * repo.OVERBOOK)                           # liczba zaproszeń zależy od stałej OVERBOOK
     invited = repo.list_approvals()[0]["payload"]["volunteer_ids"]
-    assert invited == vids[:3]                                 # ceil(2 x 1,5) najbliższych
+    assert invited == vids[:n]                                 # najbliżsi najpierw
     repo.decide_approval(res["pending_approval"], True, "dyzurny1")
-    assert [a["state"] for a in repo.list_assignments(incident_id=iid)] == ["sent"] * 3
+    assert [a["state"] for a in repo.list_assignments(incident_id=iid)] == ["sent"] * n
     assert repo.get_incident(iid)["status"] == "assigned"
 
     p = repo.get_volunteer(vids[0])["phone"]

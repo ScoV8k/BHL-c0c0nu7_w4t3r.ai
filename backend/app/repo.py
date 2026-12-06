@@ -101,6 +101,19 @@ def end_call(call_id, actor="system", c=None):
         audit(c, actor, "end_call", {"call_id": call_id})
 
 
+def set_call_summary(call_id, summary, actor="agent", c=None):
+    """Podsumowanie rozmowy (jedno pole tekstowe, nadpisywane w miarę napływu fragmentów)."""
+    with _use(c) as c:
+        _need(_row(c, "SELECT id FROM calls WHERE id=?", (call_id,)), "rozmowa", call_id)
+        c.execute("UPDATE calls SET summary=? WHERE id=?", (summary, call_id))
+        audit(c, actor, "set_call_summary", {"call_id": call_id, "len": len(summary or "")})
+
+
+def get_call(call_id, c=None):
+    with _use(c) as c:
+        return _need(_row(c, "SELECT * FROM calls WHERE id=?", (call_id,)), "rozmowa", call_id)
+
+
 # ---------------------------------------------------------------- zgłoszenia
 _REPORT_FIELDS = {"raw_text", "summary", "address", "lat", "lon", "geo_confidence", "hazard", "victims"}
 

@@ -8,7 +8,8 @@ CREATE TABLE IF NOT EXISTS calls (
   started_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   ended_at TEXT,
   caller_phone TEXT,
-  audio_path TEXT);
+  audio_path TEXT,
+  summary TEXT);                 -- krótka wersja rozmowy z LLM (wejście agenta); pełny tekst = transcript_chunks
 
 CREATE TABLE IF NOT EXISTS transcript_chunks (
   id INTEGER PRIMARY KEY,
