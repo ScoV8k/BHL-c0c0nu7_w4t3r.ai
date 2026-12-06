@@ -51,11 +51,17 @@ def main() -> int:
     ap.add_argument("--window", type=float, default=8.0, help="długość fragmentu audio w sekundach")
     ap.add_argument("--model", help="nadpisuje CLEANER_MODEL")
     ap.add_argument("--final", action="store_true", help="wypisz tylko wynik po ostatnim fragmencie")
+    ap.add_argument("--basal", action="store_true", help="klasyfikuj basal-omni (serwer basal-serve, BASAL_URL)")
     args = ap.parse_args()
 
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(levelname)s %(name)s: %(message)s")
     cleaner = Cleaner(model=args.model) if args.model else Cleaner()
-    pipe = Pipeline(cleaner=cleaner)
+    classifier = None
+    if args.basal:
+        from .basal import BasalOmni
+
+        classifier = BasalOmni()
+    pipe = Pipeline(cleaner=cleaner, classifier=classifier)
 
     if args.incident is not None:
         from .backend_io import clean_incident, evaluate_payload

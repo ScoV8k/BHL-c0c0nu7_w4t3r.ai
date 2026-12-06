@@ -140,6 +140,10 @@ class Pipeline:
             except Exception as e:  # basal nie może zatrzymać potoku
                 log.error("basal-omni: %s", e)
                 labels, merge_flags = {}, merge_flags + ["basal_error"]
+            # Dwa źródła liczby osób: cleaner (z cytatem) i basal. Różnicę tylko zgłaszamy; wybór należy do reguł.
+            pos = labels.get("poszkodowani")
+            if pos is not None and fields.victims.value is not None and pos.value != fields.victims.value:
+                merge_flags = merge_flags + ["victims_basal_mismatch"]
             result = PipelineResult(
                 incident_id=st.incident_id, seq=target, source=st.source, revision=st.revision, created_at=_now(),
                 transcript=Transcript(raw=transcript, clean_text=out.clean_text, dropped=dropped),

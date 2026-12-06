@@ -190,7 +190,7 @@ Ten schemat (`CleanerOutput.model_json_schema()`) jest przekazywany Ollamie jako
 | `fields.*.status` | `ok`: potwierdzone cytatem. `do_sprawdzenia`: brak cytatu albo zmiana w trakcie rozmowy. `brak`: nie padło. |
 | `fields.*.since_seq` | Od którego fragmentu pole ma obecną wartość |
 | `basal_input` | Wejście basala; `null`, gdy LLM jeszcze nic nie zwrócił |
-| `labels` | Etykiety od basala w formacie z PDF: `{"rodzaj_zdarzenia": {"value": "medyczne", "confidence": 0.91}}` |
+| `labels` | Etykiety od basala, nazwy osi i wartości jak w backendzie: `{"rodzaj_zdarzenia": {"value": "medyczne", "confidence": 0.91, "probabilities": {"medyczne": 0.91, …}}}`. Puste, gdy basal nie jest podłączony albo zawiódł (`basal_error`) |
 | `meta.latency_ms` | Czas przebiegu LLM (z ponowną próbą) |
 | `meta.attempts` | 1 albo 2 |
 
@@ -208,7 +208,8 @@ Ten schemat (`CleanerOutput.model_json_schema()`) jest przekazywany Ollamie jako
 | `address_conflict` | Adres zmienił się w trakcie rozmowy | operator powinien potwierdzić |
 | `address_corrected` | Zgłaszający poprawił numer („240, nie, przepraszam, 214”), a model wziął stary; kod podmienił numer na poprawiony | operator powinien potwierdzić (status `do_sprawdzenia`) |
 | `address_uncertain` | Zgłaszający poprawiał się przy adresie („na grochowskiej, to znaczy na puławskiej, nie, na grochowskiej 114”): znacznik poprawki w odległości do 6 słów od nazwy ulicy lub numeru z adresu. Adres zostaje, jaki podał model | operator powinien potwierdzić (status `do_sprawdzenia`) |
-| `basal_error` | Klasyfikator rzucił wyjątek | `labels = {}`, potok działa dalej |
+| `basal_error` | Klasyfikator rzucił wyjątek (np. `basal-serve` nie działa) | `labels = {}`, potok działa dalej |
+| `victims_basal_mismatch` | Liczba osób z cleanera (`fields.victims`) różni się od etykiety basala `poszkodowani` | silnik reguł wybiera źródło; warto pokazać operatorowi |
 
 ## Scalanie pól (`state.merge_fields`)
 
@@ -262,10 +263,31 @@ class BasalInput(BaseModel):
     fields: dict[str, str | None]   # {"address": "Długa 12", "victims": "1"}
 
 class Classifier(Protocol):
-    def classify(self, inp: BasalInput) -> dict[str, Label]: ...   # Label(value=..., confidence=0..1)
+    def classify(self, inp: BasalInput) -> dict[str, Label]: ...   # Label(value, confidence 0..1, probabilities)
 ```
 
-Podłączenie basala to jedna linia: `Pipeline(classifier=TwojBasal())`. Klasyfikator dostaje oczyszczony tekst zamiast surowej transkrypcji, bo w surowej są pytania dyspozytora („czy ktoś jest ranny?”), które mylą pytania tak/nie, a liczby zapisane słownie są trudniejsze. Osie etykiet są opisane w dokumencie architektury (`rodzaj_zdarzenia`, `zagrozenie_zycia`, `czas_krytyczny`, `bezpieczne_dla_wolontariusza`, `potrzebne_rece`). Oś `poszkodowani` jest już w `fields.victims`.
+Klasyfikator to `basal/classify.py` (osobny moduł, serwer `basal-serve`, zob. [basal/README.md](../basal/README.md)). Podłącza go adapter `BasalOmni`:
+
+```python
+from ai.basal import BasalOmni
+pipe = Pipeline(classifier=BasalOmni())        # domyślnie Pipeline() działa bez basala (NullClassifier)
+```
+albo z CLI: `python -m ai.cli --incident 7 --basal`.
+
+- **Wejście:** basal dostaje `basal_input.text` (oczyszczony tekst), a nie surową transkrypcję. W surowej są pytania dyspozytora („czy ktoś jest ranny?”), które mylą pytania tak/nie. Pusty tekst nie idzie do basala.
+- **Tłumaczenie nazw.** Basal zwraca angielskie osie i wartości, a backend przyjmuje tylko osie z `LABEL_AXES` (inaczej `RuleViolation`) i rodzaje z `KINDS`. Adapter tłumaczy je razem z kluczami `probabilities`. Nieznana oś jest pomijana z ostrzeżeniem w logu.
+
+| Basal | Backend | Wartości |
+|---|---|---|
+| `event_type` | `rodzaj_zdarzenia` | `medical`→`medyczne`, `accident`→`wypadek`, `fire`→`pozar`, `missing_person`→`zaginiecie`, `aftermath_of_natural_disaster`→`skutki_zywiolu`, `daily_help`→`pomoc_codzienna`, `other`→`inne` |
+| `life_danger` | `zagrozenie_zycia` | `true`/`false` |
+| `critical_time` | `czas_krytyczny` | `true`/`false` |
+| `injured_people` | `poszkodowani` | `0`, `1`, `2-5`, `6+` bez zmian |
+| `safe_for_volunteers` | `bezpieczne_dla_wolontariusza` | `true`/`false` |
+| `hands_demand` | `potrzebne_rece` | `low`→`mało`, `high`→`dużo` (jak w `backend/seed.py`) |
+
+- **Błąd basala** (serwer nie działa, zły format) nie zatrzymuje potoku: `labels = {}`, flaga `basal_error`, adres i liczba osób z cleanera idą dalej.
+- **Dwa źródła liczby osób:** `fields.victims` (cleaner, z cytatem) i etykieta `poszkodowani` (basal, z pewnością). Potok niczego nie wybiera, tylko przy różnicy dodaje flagę `victims_basal_mismatch`. Którą wartość brać, rozstrzyga silnik reguł (decyzja zespołu).
 
 ## Prompt (`prompts/cleaner_pl.md`)
 

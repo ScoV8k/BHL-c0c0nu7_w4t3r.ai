@@ -55,7 +55,7 @@ def test_evaluate_payload_is_accepted_by_backend(backend_db, make_cleaner):
     payload = evaluate_payload(clean_incident(incident_id, Pipeline(cleaner=cleaner, classifier=Basal())))
     assert payload == {"summary": "Mężczyzna leży na klatce, Długa 12.",
                        "fields": {"address": "Długa 12", "victims": "1"},
-                       "labels": {"zagrozenie_zycia": {"value": True, "confidence": 0.87}}}
+                       "labels": {"zagrozenie_zycia": {"value": True, "confidence": 0.87, "probabilities": {}}}}
     repo.evaluate_incident(incident_id, **payload)       # walidacja backendu (victims 0|1|2-5|6+) przechodzi
     inc = repo.get_incident(incident_id)
     assert inc["address"] == "Długa 12" and inc["victims"] == "1"

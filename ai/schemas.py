@@ -66,6 +66,7 @@ class BasalInput(BaseModel):
 class Label(BaseModel):
     value: str | bool
     confidence: float = Field(ge=0, le=1)
+    probabilities: dict[str, float] = Field(default_factory=dict)  # pełny rozkład z basala, np. na dashboard
 
 
 class Meta(BaseModel):
