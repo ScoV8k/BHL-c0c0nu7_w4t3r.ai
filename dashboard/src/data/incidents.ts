@@ -91,14 +91,32 @@ export type Unit = {
 
 // ---------- Etykiety do wyświetlania ----------
 
+// className: zwykły element (np. znacznik). activeClassName: wybrany przycisk w ToggleGroup,
+// z prefiksem data-[state=on], bo inaczej wygrywa wbudowane szare tło włączonego przycisku shadcn.
 export const PRIORITY_STYLE: Record<
   Priority,
-  { color: string; text: string; className: string; label: string }
+  { color: string; text: string; className: string; activeClassName: string; label: string }
 > = {
-  P1: { color: "#C62828", text: "#C62828", className: "bg-[#C62828] text-white", label: "Zagrożenie życia" },
-  P2: { color: "#C2410C", text: "#C2410C", className: "bg-[#C2410C] text-white", label: "Pilne" },
-  P3: { color: "#FACC15", text: "#854D0E", className: "bg-[#FACC15] text-neutral-900", label: "Normalne" },
-  P4: { color: "#2E7D32", text: "#2E7D32", className: "bg-[#2E7D32] text-white", label: "Niskie" },
+  P1: {
+    color: "#C62828", text: "#C62828", label: "Zagrożenie życia",
+    className: "bg-[#C62828] text-white",
+    activeClassName: "data-[state=on]:bg-[#C62828] data-[state=on]:text-white data-[state=on]:hover:bg-[#C62828]/90",
+  },
+  P2: {
+    color: "#C2410C", text: "#C2410C", label: "Pilne",
+    className: "bg-[#C2410C] text-white",
+    activeClassName: "data-[state=on]:bg-[#C2410C] data-[state=on]:text-white data-[state=on]:hover:bg-[#C2410C]/90",
+  },
+  P3: {
+    color: "#FACC15", text: "#854D0E", label: "Normalne",
+    className: "bg-[#FACC15] text-neutral-900",
+    activeClassName: "data-[state=on]:bg-[#FACC15] data-[state=on]:text-neutral-900 data-[state=on]:hover:bg-[#FACC15]/90",
+  },
+  P4: {
+    color: "#2E7D32", text: "#2E7D32", label: "Niskie",
+    className: "bg-[#2E7D32] text-white",
+    activeClassName: "data-[state=on]:bg-[#2E7D32] data-[state=on]:text-white data-[state=on]:hover:bg-[#2E7D32]/90",
+  },
 }
 
 export const SCENARIO_LABEL: Record<Scenario, string> = {

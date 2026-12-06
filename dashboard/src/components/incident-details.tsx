@@ -206,10 +206,7 @@ export function IncidentDetails({
                 key={p}
                 value={p}
                 aria-label={`${p}: ${PRIORITY_STYLE[p].label}`}
-                className={cn(
-                  "h-9 flex-1 font-bold",
-                  incident.priority.value === p && PRIORITY_STYLE[p].className,
-                )}
+                className={cn("h-9 flex-1 font-bold", PRIORITY_STYLE[p].activeClassName)}
               >
                 {p}
               </ToggleGroupItem>
