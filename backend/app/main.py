@@ -195,12 +195,12 @@ class ToolCallIn(BaseModel):
 
 
 # ---- potok AI -> zgłoszenia
-@app.post("/ingest/transcript")
+@app.post("/ingest/transcript", dependencies=[Depends(auth.principal)])
 def ingest(b: TranscriptIn):
     return repo.ingest_transcript(b.text, b.incident_id, b.seq, b.source, b.reporter_phone, b.audio_path)
 
 
-@app.get("/incidents/{incident_id}/llm_input")
+@app.get("/incidents/{incident_id}/llm_input", dependencies=[Depends(auth.principal)])
 def llm_input(incident_id: int):
     """Wejście LLM czyszczącego: cały tekst rozmowy."""
     return repo.get_llm_input(incident_id)
@@ -212,12 +212,12 @@ def evaluate(incident_id: int, b: EvaluateIn, p: Principal = Depends(auth.princi
 
 
 # ---- zgłoszenia
-@app.get("/incidents")
+@app.get("/incidents", dependencies=[Depends(auth.principal)])
 def incidents(status: Optional[str] = None, max_priority: Optional[int] = None):
     return repo.list_incidents(status, max_priority)
 
 
-@app.get("/incidents/{incident_id}")
+@app.get("/incidents/{incident_id}", dependencies=[Depends(auth.principal)])
 def incident(incident_id: int):
     return repo.get_incident(incident_id)
 
@@ -243,7 +243,7 @@ def close(incident_id: int, b: CloseIn, p: Principal = Depends(auth.principal)):
 
 
 @app.post("/incidents/{incident_id}/volunteers/pause")
-def pause(incident_id: int, b: PauseIn, p: Principal = Depends(auth.principal)):
+def pause(incident_id: int, b: PauseIn, p: Principal = Depends(auth.operator_only)):
     repo.set_volunteers_paused(incident_id, b.paused, p.actor(b.author))
     return {"ok": True}
 
@@ -255,7 +255,7 @@ def dispatch(incident_id: int, b: DispatchIn, p: Principal = Depends(auth.princi
 
 
 # ---- zasoby
-@app.get("/resources")
+@app.get("/resources", dependencies=[Depends(auth.principal)])
 def resources():
     return repo.get_resources()
 
@@ -267,18 +267,18 @@ def patch_unit(unit_id: int, b: UnitPatchIn, p: Principal = Depends(auth.princip
 
 
 # ---- wolontariusze
-@app.get("/volunteers")
+@app.get("/volunteers", dependencies=[Depends(auth.principal)])
 def volunteers(status: Optional[str] = None):
     return repo.list_volunteers(status)
 
 
-@app.get("/volunteers/find")
+@app.get("/volunteers/find", dependencies=[Depends(auth.principal)])
 def find_volunteers(lat: float, lon: float, skills: str = "", limit: int = 10):
     """Filtr twardy + ranking (bez modelu). skills = lista po przecinku."""
     return repo.find_volunteers(lat, lon, [s for s in skills.split(",") if s], limit)
 
 
-@app.get("/volunteers/{volunteer_id}")
+@app.get("/volunteers/{volunteer_id}", dependencies=[Depends(auth.principal)])
 def volunteer(volunteer_id: int):
     v = repo.get_volunteer(volunteer_id)
     if not v:
@@ -312,7 +312,7 @@ def notify(incident_id: int, b: NotifyIn, p: Principal = Depends(auth.principal)
     return {"notified": repo.fill_incident(incident_id, actor, auto=False)}
 
 
-@app.get("/incidents/{incident_id}/assignments")
+@app.get("/incidents/{incident_id}/assignments", dependencies=[Depends(auth.principal)])
 def assignments(incident_id: int, status: Optional[str] = None):
     return repo.list_assignments(incident_id=incident_id, status=status)
 
@@ -323,7 +323,7 @@ def start(assignment_id: int, actor: str = "system", p: Principal = Depends(auth
     return {"ok": True}
 
 
-@app.post("/assignments/expire")
+@app.post("/assignments/expire", dependencies=[Depends(auth.principal)])
 def expire():
     """Wołane cyklicznie (np. co 30 s): brak odpowiedzi po 3 min => kolejny kandydat."""
     return {"incidents": repo.expire_unanswered()}
@@ -335,13 +335,13 @@ def sms_inbound(b: SmsInbound):
     return repo.handle_sms(b.od, b.tekst, b.kanal)
 
 
-@app.get("/sms")
+@app.get("/sms", dependencies=[Depends(auth.principal)])
 def sms(phone: Optional[str] = None, incident_id: Optional[int] = None, channel: Optional[str] = None, limit: int = 100):
     return repo.list_sms(phone, incident_id, channel, limit)
 
 
 # ---- audyt i zdarzenia na żywo
-@app.get("/audit")
+@app.get("/audit", dependencies=[Depends(auth.principal)])
 def audit(limit: int = 100, action: Optional[str] = None, since_id: int = 0):
     return repo.list_audit(limit, action, since_id)
 
@@ -353,9 +353,19 @@ def audit_tool_call(b: ToolCallIn, p: Principal = Depends(auth.principal)):
     return {"ok": True}
 
 
+@app.get("/health")
+def health():
+    """Bez uwierzytelnienia: tryb pracy ('dev' = brak tokenów, wszystko otwarte)."""
+    return {"ok": True, "auth": "dev" if auth.dev_mode() else "secured"}
+
+
 @app.websocket("/ws")
 async def ws(sock: WebSocket):
-    """Zdarzenia na żywo = nowe wpisy dziennika audytowego (każda zmiana w systemie zostawia wpis)."""
+    """Zdarzenia na żywo = nowe wpisy dziennika audytowego (każda zmiana w systemie zostawia wpis).
+    W trybie z tokenami: ?role=operator|agent&token=..."""
+    if auth.ws_principal(sock.query_params) is None:
+        await sock.close(code=4401)
+        return
     await sock.accept()
     last = await asyncio.to_thread(lambda: max([r["id"] for r in repo.list_audit(1)] or [0]))
     try:
