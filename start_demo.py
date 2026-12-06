@@ -133,7 +133,7 @@ def main():
             serve = os.environ.get("BASAL_SERVE", str(HOME / "basal-env/bin/basal-serve"))
             model = os.environ.get("BASAL_MODEL", str(HOME / "models/basal-omni-1.0-mini-MLX"))
             if shutil.which(serve) or pathlib.Path(serve).exists():
-                basal_ok = service("basal", f"http://127.0.0.1:{BASAL_PORT}/", [
+                basal_ok = service("basal", f"http://127.0.0.1:{BASAL_PORT}/health", [
                     serve, "--model", model, "--mode", os.environ.get("BASAL_MODE", "mlx"), "--port", str(BASAL_PORT)],
                     90, env={"HF_HUB_OFFLINE": "1"})
             else:

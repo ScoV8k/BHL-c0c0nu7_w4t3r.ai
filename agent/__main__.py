@@ -1,4 +1,4 @@
-"""CLI: python -m agent [--channel dispatcher|volunteer] [--yes] "event text"
+"""CLI: python -m agent [--channel dispatcher|volunteer] [--yes] "event text"   |   python -m agent --acp
 
 Prints the result as JSON on stdout. Logs and the approval prompt go to stderr, so stdout
 stays clean (the ACP wrapper will need that).
@@ -28,7 +28,12 @@ def main() -> None:
     ap.add_argument("--yes", action="store_true", help="approve every dangerous action (tests/demo only)")
     ap.add_argument("--deny", action="store_true", help="deny every dangerous action without asking")
     ap.add_argument("--max-steps", type=int, default=6)
+    ap.add_argument("--acp", action="store_true", help="run as an ACP server over stdio (JetBrains Air)")
     a = ap.parse_args()
+    if a.acp:
+        from .acp_server import serve
+        serve(max_steps=a.max_steps)
+        return
     event = a.event or sys.stdin.read()
     approve = (lambda n, x: True) if a.yes else deny_all if a.deny else ask_operator
     audit = lambda rec: print(f"[audit] {rec.name} {rec.status}", file=sys.stderr)  # noqa: E731

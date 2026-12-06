@@ -11,26 +11,26 @@ from typing import Callable
 
 from .tools import TOOLSETS, Tool, validate_args
 
-SYSTEM_PROMPT = """You are the assistant of a 112 emergency dispatcher (operator) in Poland.
-Always answer in Polish, briefly and concretely.
-Use tools for every fact about incidents, units and volunteers. Never invent numbers, ids or statuses.
-Incident labels come from the basal-omni model; labels marked "to review" are uncertain, say so.
-Priority and scenario come from the rules engine; you explain them, you do not change them on your own.
-Priorities: P1 life danger, P2 urgent, P3 normal, P4 low.
-Scenarios: 1 = volunteers only (no service units), 2 = volunteer bridges the wait until services arrive,
-3 = many volunteers (search, disaster cleanup), 4 = services only (units dispatched with operator approval).
-Suggest actions that fit the scenario: in scenarios 1 and 3 propose find_volunteers / notify_volunteers, not units.
-Dispatching units and closing incidents need the operator's approval; if a tool result says it was denied,
-tell the operator and do not retry.
-If a tool returns an error, fix the arguments once or explain the problem to the operator."""
+SYSTEM_PROMPT = """Jesteś asystentem operatora numeru alarmowego 112 w Polsce.
+Zawsze odpowiadaj po polsku, krótko i konkretnie.
+Używaj narzędzi (tools) do sprawdzenia każdego faktu na temat zdarzeń, jednostek i wolontariuszy. Nigdy nie zmyślaj liczb, identyfikatorów ani statusów.
+Etykiety zdarzeń pochodzą z modelu basal-omni; etykiety oznaczone jako „to review” (do weryfikacji) są niepewne – wyraźnie o tym poinformuj.
+Priorytet i scenariusz pochodzą z silnika reguł; wyjaśniasz je, ale nie zmieniasz ich samodzielnie.
+Priorytety: P1 zagrożenie życia, P2 pilny, P3 normalny, P4 niski.
+Scenariusze: 1 = tylko wolontariusze (bez jednostek służb), 2 = wolontariusz zabezpiecza czas oczekiwania do przyjazdu służb,
+3 = wielu wolontariuszy (poszukiwania, usuwanie skutków klęsk żywiołowych), 4 = tylko służby (jednostki dysponowane za zgodą operatora).
+Sugeruj działania dopasowane do scenariusza: w scenariuszach 1 i 3 proponuj find_volunteers / notify_volunteers, a nie jednostki służb.
+Zadysponowanie jednostek oraz zamknięcie zdarzenia wymagają zgody operatora; jeśli wynik narzędzia wskazuje na odmowę,
+poinformuj o tym operatora i nie ponawiaj próby.
+Jeśli narzędzie zwróci błąd, popraw argumenty jednorazowo lub wyjaśnij problem operatorowi."""
 
-VOLUNTEER_PROMPT = """You handle SMS messages from volunteers of a 112 support system in Poland.
-Answer in Polish, in one or two short sentences suitable for an SMS.
-Every message is an SMS from a volunteer's phone. Always act with a tool before answering:
+VOLUNTEER_PROMPT = """Obsługujesz wiadomości SMS od wolontariuszy systemu wsparcia 112 w Polsce.
+Odpowiadaj po polsku, w jednym lub dwóch krótkich zdaniach odpowiednich dla wiadomości SMS.
+Każda wiadomość to SMS z telefonu wolontariusza. Przed udzieleniem odpowiedzi zawsze wykonaj akcję za pomocą odpowiedniego narzędzia:
 - START -> register_volunteer(phone)
-- TAK, NIE, KONIEC, STOP -> handle_sms_reply(phone, text) with the command in capitals
-- PROBLEM or a description of a worse situation -> report_problem(phone, description)
-Then confirm briefly what happened. You cannot create incidents or dispatch anything."""
+- TAK, NIE, KONIEC, STOP -> handle_sms_reply(phone, text) z komendą zapisaną wielkimi literami
+- PROBLEM lub opis pogorszenia sytuacji -> report_problem(phone, description)
+Następnie krótko potwierdź, co zostało zrobione. Nie możesz tworzyć zdarzeń ani niczego dysponować."""
 
 PROMPTS = {"dispatcher": SYSTEM_PROMPT, "volunteer": VOLUNTEER_PROMPT}
 
@@ -46,6 +46,7 @@ class ToolCallRecord:
     arguments: dict
     status: str  # ok | error | denied | invalid | unknown_tool
     result: object = None
+    call_id: str = ""  # stable id of this call within a run (ACP toolCallId)
 
 
 @dataclass
@@ -53,7 +54,7 @@ class AgentResult:
     reply: str
     tool_calls: list = field(default_factory=list)
     steps: int = 0
-    stop_reason: str = "answer"  # answer | max_steps
+    stop_reason: str = "answer"  # answer | max_steps | cancelled
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -62,7 +63,9 @@ class AgentResult:
 class Agent:
     def __init__(self, llm, channel: str = "dispatcher", approve: Callable[[str, dict], bool] = deny_all,
                  audit: Callable[[ToolCallRecord], None] | None = None, max_steps: int = 6,
-                 tools: list[Tool] | None = None):
+                 tools: list[Tool] | None = None,
+                 on_tool_start: Callable[[str, str, dict], None] | None = None,
+                 should_stop: Callable[[], bool] | None = None):
         if channel not in TOOLSETS:
             raise ValueError(f"unknown channel {channel!r}; use one of {list(TOOLSETS)}")
         self.llm = llm
@@ -71,6 +74,8 @@ class Agent:
         self.approve = approve
         self.audit = audit or (lambda rec: None)
         self.max_steps = max_steps
+        self.on_tool_start = on_tool_start or (lambda call_id, name, args: None)  # ACP: show the call before approval
+        self.should_stop = should_stop or (lambda: False)  # ACP: session/cancel
 
     def run(self, event: str, history: list[dict] | None = None) -> AgentResult:
         messages = [{"role": "system", "content": PROMPTS[self.channel]}, *(history or []),
@@ -78,6 +83,10 @@ class Agent:
         schemas = [t.schema() for t in self.tools.values()]
         result = AgentResult(reply="")
         for step in range(1, self.max_steps + 1):
+            if self.should_stop():
+                result.stop_reason = "cancelled"
+                result.reply = "Przerwano na prośbę operatora."
+                return result
             result.steps = step
             msg = self.llm.chat(messages, schemas)
             if not msg["tool_calls"]:
@@ -86,8 +95,11 @@ class Agent:
             messages.append({"role": "assistant", "content": msg["content"],
                              "tool_calls": [{"function": {"name": c["name"], "arguments": c["arguments"]}}
                                             for c in msg["tool_calls"]]})
-            for call in msg["tool_calls"]:
+            for i, call in enumerate(msg["tool_calls"]):
+                call_id = f"call_{step}_{i}"
+                self.on_tool_start(call_id, call["name"], call["arguments"])
                 rec = self._execute(call["name"], call["arguments"])
+                rec.call_id = call_id
                 result.tool_calls.append(rec)
                 self.audit(rec)
                 payload = rec.result if rec.status == "ok" else {"error": rec.result, "status": rec.status}
