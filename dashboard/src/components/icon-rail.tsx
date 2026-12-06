@@ -68,7 +68,7 @@ export function IconRail({ view, onViewChange }: { view: View; onViewChange: (v:
   const [settingsOpen, setSettingsOpen] = React.useState(false)
 
   return (
-    <nav aria-label="Widoki" className="flex w-[72px] shrink-0 flex-col border-r py-4">
+    <nav aria-label="Widoki" className="flex w-[72px] shrink-0 flex-col py-4">
       <div className="mb-4 flex justify-center">
         <span
           className="flex size-10 items-center justify-center rounded-xl bg-red-600 text-white"
