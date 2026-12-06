@@ -120,7 +120,8 @@ export function IncidentDetails({
   const finished = incident.status === "zakonczone" || incident.status === "anulowane"
 
   return (
-    <div className="flex flex-col gap-4">
+    // max-w: czytelne wiersze także w widoku bez mapy, gdy karta zajmuje cały rząd
+    <div className="flex max-w-3xl flex-col gap-4">
       <section className="flex flex-col gap-1">
         <SectionLabel>Streszczenie (LLM)</SectionLabel>
         <p className="text-sm leading-relaxed">{incident.summary}</p>

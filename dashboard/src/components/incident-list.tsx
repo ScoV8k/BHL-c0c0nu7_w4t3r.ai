@@ -141,9 +141,8 @@ export function IncidentList({
       <div
         className={cn(
           "min-h-0 flex-1 overflow-y-auto px-6 pb-6",
-          expanded
-            ? "grid content-start items-start gap-3 [grid-template-columns:repeat(auto-fill,minmax(400px,1fr))]"
-            : "flex flex-col gap-3",
+          // Bez mapy: karty zawijane w rzędy; rząd ma wysokość najwyższej karty, więc nic nie nachodzi.
+          expanded ? "flex flex-wrap content-start items-start gap-3" : "flex flex-col gap-3",
         )}
       >
         {visible.map((incident) => (
@@ -153,6 +152,10 @@ export function IncidentList({
             expanded={incident.id === selectedId}
             onToggle={() => onSelect(incident.id === selectedId ? null : incident.id)}
             onChange={(patch) => onChange(incident.id, patch)}
+            // Bez mapy: zwinięte karty po ok. 400 px, rozwinięta na cały rząd.
+            className={
+              expanded ? (incident.id === selectedId ? "basis-full" : "min-w-0 grow basis-[400px]") : undefined
+            }
             cardRef={(el) => {
               if (el) cardRefs.current.set(incident.id, el)
               else cardRefs.current.delete(incident.id)

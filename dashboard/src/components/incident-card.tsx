@@ -1,4 +1,4 @@
-import { ChevronDownIcon, ClockIcon, MapPinIcon } from "lucide-react"
+import { ChevronDownIcon } from "lucide-react"
 
 import { IncidentDetails, type IncidentPatch } from "@/components/incident-details"
 import { PriorityBadge } from "@/components/priority-badge"
@@ -10,10 +10,9 @@ import { cn } from "@/lib/utils"
 export type { IncidentPatch }
 
 
-function MetaLabel({ icon, children }: { icon: React.ReactNode; children: React.ReactNode }) {
+function MetaLabel({ children }: { children: React.ReactNode }) {
   return (
-    <span className="flex items-center gap-1 text-[11px] tracking-wide whitespace-nowrap text-muted-foreground uppercase [&>svg]:size-3">
-      {icon}
+    <span className="text-[11px] tracking-wide whitespace-nowrap text-muted-foreground uppercase">
       {children}
     </span>
   )
@@ -25,12 +24,14 @@ export function IncidentCard({
   onToggle,
   onChange,
   cardRef,
+  className,
 }: {
   incident: Incident
   expanded: boolean
   onToggle: () => void
   onChange: (patch: IncidentPatch) => void
   cardRef?: (el: HTMLElement | null) => void
+  className?: string // układ w liście (np. szerokość w widoku bez mapy)
 }) {
   const style = PRIORITY_STYLE[incident.priority.value]
 
@@ -40,6 +41,7 @@ export function IncidentCard({
       className={cn(
         "relative shrink-0 overflow-hidden rounded-lg border bg-card transition-shadow",
         expanded ? "shadow-lg ring-1 ring-foreground/10" : "hover:shadow-md",
+        className,
       )}
     >
       {/* Pasek priorytetu: osobny element, prosty i przycięty przez zaokrąglenie karty */}
@@ -57,8 +59,8 @@ export function IncidentCard({
         <span className="truncate text-[11px] tracking-wide whitespace-nowrap text-muted-foreground uppercase">
           {STATUS_LABEL[incident.status]}
         </span>
-        <MetaLabel icon={<ClockIcon />}>Czas</MetaLabel>
-        <MetaLabel icon={<MapPinIcon />}>Lokalizacja</MetaLabel>
+        <MetaLabel>Czas</MetaLabel>
+        <MetaLabel>Lokalizacja</MetaLabel>
         <ChevronDownIcon
           className={cn(
             "row-span-2 size-4 self-center text-muted-foreground transition-transform",
