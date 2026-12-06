@@ -162,12 +162,12 @@ function LiveTranscript({
 
 // Możliwe wartości każdej etykiety (do poprawki przez operatora).
 const LABEL_OPTIONS: { [K in keyof Labels]: Labels[K]["value"][] } = {
-  rodzaj_zdarzenia: Object.keys(KIND_LABEL) as EventKind[],
-  zagrozenie_zycia: [true, false],
-  czas_krytyczny: [true, false],
-  poszkodowani: ["0", "1", "2-5", "6+"],
-  bezpieczne_dla_wolontariusza: [true, false],
-  potrzebne_rece: ["mało", "dużo"],
+  event_type: Object.keys(KIND_LABEL) as EventKind[],
+  life_danger: [true, false],
+  critical_time: [true, false],
+  injured_people: ["0", "1", "2-5", "6+"],
+  safe_for_volunteers: [true, false],
+  hands_demand: ["low", "high"],
 }
 const decode = (s: string) => (s === "true" ? true : s === "false" ? false : s)
 

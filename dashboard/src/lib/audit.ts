@@ -21,9 +21,10 @@ export const AUDIT_ACTOR_LABEL: Record<AuditActor, string> = {
 }
 
 export function labelText(key: keyof Labels, value: unknown) {
-  if (key === "rodzaj_zdarzenia") return KIND_LABEL[value as EventKind]
+  if (key === "event_type") return KIND_LABEL[value as EventKind]
   if (typeof value === "boolean") return value ? "tak" : "nie"
-  if (key === "poszkodowani") return value === "0" ? "brak" : String(value).replace("-", "–")
+  if (key === "hands_demand") return value === "high" ? "dużo" : "mało"
+  if (key === "injured_people") return value === "0" ? "brak" : String(value).replace("-", "–")
   return String(value)
 }
 

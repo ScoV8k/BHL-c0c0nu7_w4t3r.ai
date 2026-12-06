@@ -61,7 +61,7 @@ export function useCallSimulator({
       manual,
       status: "nowe",
       priority: ai(e.priority),
-      kind: ai(firstLabels.rodzaj_zdarzenia.value),
+      kind: ai(firstLabels.event_type.value),
       scenario: ai(e.scenario),
       labels: firstLabels,
       reasons: [],
@@ -99,7 +99,7 @@ export function useCallSimulator({
       ...(step.location && { ...step.location, located: true }),
       // Priorytet AI może tylko rosnąć; obniżyć go może operator (jego pole i tak wygrywa w App).
       priority: RANK[e.priority] < RANK[i.priority.value] ? ai(e.priority) : i.priority,
-      kind: i.kind.value === step.labels.rodzaj_zdarzenia.value ? i.kind : ai(step.labels.rodzaj_zdarzenia.value),
+      kind: i.kind.value === step.labels.event_type.value ? i.kind : ai(step.labels.event_type.value),
       scenario: i.scenario.value === e.scenario ? i.scenario : ai(e.scenario),
       reasons: e.reasons,
       gap: e.gap,

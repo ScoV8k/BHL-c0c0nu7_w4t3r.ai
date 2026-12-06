@@ -49,8 +49,8 @@
   status wolontariusza `oczekuje`/`aktywny`/`nieaktywny` (bez osobnego „szkicu”); zaufanie `trust_level` 1–3.
   Polskie napisy z ogonkami są tylko w interfejsie (mapy etykiet), nie w danych.
   Nazwy pól w TypeScript zostają w camelCase (np. `maxKm` ↔ `max_distance_km`) i będą mapowane przy podłączaniu API.
-  NIEAKTUALNE po review-fixes: backend przeszedł na angielskie klucze etykiet i umiejętności (sekcja niżej);
-  dashboard jest do dostosowania (`first_aid`, `medical`, `injured_people`…).
+  Po review-fixes dashboard używa angielskich kluczy etykiet, rodzajów i umiejętności jak `basal/classify.py`
+  (`event_type`, `medical`, `first_aid`, `hands_demand: low/high`…); po polsku tylko napisy w interfejsie.
 
 ## Poprawki z przeglądu (branch review-fixes)
 - Tożsamość żądania (PoC): nagłówki `X-Role` (operator|agent), `X-Token`, `X-Operator`; tokeny w env `BHL_OPERATOR_TOKEN`

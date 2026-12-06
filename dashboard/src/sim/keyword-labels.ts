@@ -9,12 +9,12 @@ const norm = (s: string) =>
   s.toLocaleLowerCase("pl").replace(/ł/g, "l").normalize("NFD").replace(/\p{Diacritic}/gu, "")
 
 const KINDS: [EventKind, RegExp][] = [
-  ["pozar", /pali sie|pozar|dym|ogien|plomien|gaz/],
-  ["wypadek", /wypadek|zderz|potracil|potracon|kolizj|dachowal/],
-  ["medyczne", /zaslab|nieprzytom|nie oddycha|oddech|serc|zawal|udar|krwaw|krwotok|upadl|upadla|bol w klatce|cukrzy|drgawk|nie reaguje/],
-  ["zaginiecie", /zagin|nie wrocil|nie wrocila|zgubil|zgubila/],
-  ["skutki_zywiolu", /zalal|zalan|zalewa|powodz|woda w|drzewo|wichur|burz|dach zerwal/],
-  ["pomoc_codzienna", /zakupy|leki|samotn|dostarcz|nie ma kto|opiek|prosi o pomoc/],
+  ["fire", /pali sie|pozar|dym|ogien|plomien|gaz/],
+  ["accident", /wypadek|zderz|potracil|potracon|kolizj|dachowal/],
+  ["medical", /zaslab|nieprzytom|nie oddycha|oddech|serc|zawal|udar|krwaw|krwotok|upadl|upadla|bol w klatce|cukrzy|drgawk|nie reaguje/],
+  ["missing_person", /zagin|nie wrocil|nie wrocila|zgubil|zgubila/],
+  ["aftermath_of_natural_disaster", /zalal|zalan|zalewa|powodz|woda w|drzewo|wichur|burz|dach zerwal/],
+  ["daily_help", /zakupy|leki|samotn|dostarcz|nie ma kto|opiek|prosi o pomoc/],
 ]
 const LIFE = /nie oddycha|nieprzytom|nie reaguje|zawal|krwotok|reanim|topi|uwiezion|pali sie w mieszkaniu|nie zyje/
 const LIFE_MAYBE = /slabo oddycha|ledwo oddycha|oddech slaby|bol w klatce|udar/
@@ -47,21 +47,21 @@ export function stepFromTranscript(transcript: string[]): SceneStep {
   const all = transcript.join(" ")
   const t = norm(all)
   const kindHit = KINDS.find(([, re]) => re.test(t))
-  const kind: EventKind = kindHit?.[0] ?? "inne"
+  const kind: EventKind = kindHit?.[0] ?? "other"
   const life = LIFE.test(t)
   const lifeMaybe = !life && LIFE_MAYBE.test(t)
-  const victims: Labels["poszkodowani"]["value"] = VICTIMS_6.test(t) ? "6+" : VICTIMS_2.test(t) ? "2-5" : VICTIMS_0.test(t) ? "0" : "1"
+  const victims: Labels["injured_people"]["value"] = VICTIMS_6.test(t) ? "6+" : VICTIMS_2.test(t) ? "2-5" : VICTIMS_0.test(t) ? "0" : "1"
   const unsafe = UNSAFE.test(t)
-  const many = MANY_HANDS.test(t) || kind === "zaginiecie"
+  const many = MANY_HANDS.test(t) || kind === "missing_person"
 
   const labels: Labels = {
-    rodzaj_zdarzenia: label(kind, !!kindHit, 0.4),
+    event_type: label(kind, !!kindHit, 0.4),
     // niepewne "słabo oddycha" → niska pewność: reguły liczą to zachowawczo jak "tak"
-    zagrozenie_zycia: lifeMaybe ? { value: false, confidence: 0.5 } : label(life, life, 0.8),
-    czas_krytyczny: label(URGENT.test(t) || life, URGENT.test(t) || life, 0.75),
-    poszkodowani: label(victims, victims !== "1", 0.7),
-    bezpieczne_dla_wolontariusza: label(!unsafe, unsafe, 0.75),
-    potrzebne_rece: label(many ? ("dużo" as const) : ("mało" as const), many, 0.7),
+    life_danger: lifeMaybe ? { value: false, confidence: 0.5 } : label(life, life, 0.8),
+    critical_time: label(URGENT.test(t) || life, URGENT.test(t) || life, 0.75),
+    injured_people: label(victims, victims !== "1", 0.7),
+    safe_for_volunteers: label(!unsafe, unsafe, 0.75),
+    hands_demand: label(many ? ("high" as const) : ("low" as const), many, 0.7),
   }
 
   // Adres: "ul. Czerniakowska 180" / "na Grochowskiej 25".

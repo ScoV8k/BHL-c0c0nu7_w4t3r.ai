@@ -7,13 +7,13 @@ import { distanceKm } from "@/sms/handle-sms"
 
 // Jakie służby do jakiego rodzaju zdarzenia (wartości robocze, docs/DECISIONS.md).
 const UNITS_FOR_KIND: Record<EventKind, UnitType[]> = {
-  medyczne: ["karetka"],
-  wypadek: ["karetka", "policja"],
-  pozar: ["straz"],
-  zaginiecie: ["policja"],
-  skutki_zywiolu: ["straz"],
-  pomoc_codzienna: ["policja"],
-  inne: ["policja"],
+  medical: ["karetka"],
+  accident: ["karetka", "policja"],
+  fire: ["straz"],
+  missing_person: ["policja"],
+  aftermath_of_natural_disaster: ["straz"],
+  daily_help: ["policja"],
+  other: ["policja"],
 }
 
 export type UnitPick = { type: UnitType; unit: Unit | null; km: number | null }

@@ -168,7 +168,7 @@ export function findVolunteer(i: Incident, volunteers: Volunteer[], incidents: I
     // kto już dostał propozycję przy tym zgłoszeniu (odmówił, nie odpisał), nie dostaje jej drugi raz
     .filter((v) => !i.volunteers.some((a) => a.volunteer === v.name))
     // Bezpieczeństwo: ograniczenie z quizu wyklucza zadania z noszeniem.
-    .filter((v) => !(v.limits === "nie może dźwigać" && i.skillsRequired.includes("noszenie")))
+    .filter((v) => !(v.limits === "nie może dźwigać" && i.skillsRequired.includes("carrying")))
     .map((v) => ({ v, km: distanceKm(i.lat, i.lon, v.lat!, v.lon!) }))
     .filter(({ v, km }) => km <= (v.maxKm ?? 0))
     .sort((a, b) => a.km - b.km || b.v.trustLevel - a.v.trustLevel)[0] ?? null
