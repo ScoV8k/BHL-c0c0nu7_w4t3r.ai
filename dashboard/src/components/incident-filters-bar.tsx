@@ -1,4 +1,4 @@
-import { ChevronDownIcon, XIcon } from "lucide-react"
+import { ArrowUpDownIcon, ChevronDownIcon, XIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -30,8 +30,16 @@ function toggle<T>(list: T[], value: T, on: boolean) {
   return on ? [...list, value] : list.filter((x) => x !== value)
 }
 
-// Krótki przycisk: sama nazwa + licznik zaznaczonych, gdy filtr coś ukrywa. Nic się nie ucina.
-function FilterButton({ label, count }: { label: string; count?: number }) {
+// Krótki przycisk: nazwa + liczba zaznaczonych opcji. Nic się nie ucina.
+function FilterButton({
+  label,
+  count,
+  icon = <ChevronDownIcon className="text-muted-foreground" />,
+}: {
+  label: string
+  count?: number
+  icon?: React.ReactNode
+}) {
   return (
     <DropdownMenuTrigger asChild>
       <Button variant="outline" size="sm" className="gap-1 font-normal">
@@ -41,7 +49,7 @@ function FilterButton({ label, count }: { label: string; count?: number }) {
             {count}
           </span>
         )}
-        <ChevronDownIcon className="text-muted-foreground" />
+        {icon}
       </Button>
     </DropdownMenuTrigger>
   )
@@ -59,7 +67,7 @@ export function IncidentFiltersBar({
   return (
     <div className="flex items-center gap-2">
         <DropdownMenu>
-          <FilterButton label="Kolejność" />
+          <FilterButton label="Kolejność" icon={<ArrowUpDownIcon className="text-muted-foreground" />} />
           <DropdownMenuContent align="start" className="w-48">
             <DropdownMenuLabel>Kolejność</DropdownMenuLabel>
             <DropdownMenuSeparator />
@@ -79,7 +87,7 @@ export function IncidentFiltersBar({
         <DropdownMenu>
           <FilterButton
             label="Priorytet"
-            count={filters.priorities.length < ALL_PRIORITIES.length ? filters.priorities.length : undefined}
+            count={filters.priorities.length}
           />
           <DropdownMenuContent align="start" className="w-56">
             <DropdownMenuLabel>Pokaż priorytety</DropdownMenuLabel>
@@ -106,7 +114,7 @@ export function IncidentFiltersBar({
         <DropdownMenu>
           <FilterButton
             label="Status"
-            count={filters.statuses.length < ALL_STATUSES.length ? filters.statuses.length : undefined}
+            count={filters.statuses.length}
           />
           <DropdownMenuContent align="end" className="w-56">
             <DropdownMenuLabel>Pokaż statusy</DropdownMenuLabel>
