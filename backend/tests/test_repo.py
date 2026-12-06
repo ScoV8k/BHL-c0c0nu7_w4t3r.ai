@@ -467,3 +467,38 @@ def test_same_ai_value_creates_no_suggestion_and_victims_validated(empty_db):
     assert repo.get_incident(iid)["suggestions"] == []
     with pytest.raises(repo.RuleViolation):
         repo.evaluate_incident(iid, None, {"victims": "dużo"})
+
+
+# ---- walidacja profilu wolontariusza
+@pytest.mark.parametrize("field,bad", [("max_distance_km", 0), ("max_distance_km", -3), ("max_distance_km", 101),
+                                       ("max_distance_km", "10"), ("max_distance_km", float("nan")), ("max_distance_km", True),
+                                       ("lat", 91), ("lat", -90.5), ("lon", 181), ("lon", "x"), ("available", 2), ("available", 0.5)])
+def test_volunteer_profile_rejects_bad_values(empty_db, field, bad):
+    vid = repo.register_volunteer("+48500")
+    with pytest.raises(repo.RuleViolation):
+        repo.update_volunteer_profile(vid, **{field: bad})
+
+
+def test_volunteer_profile_accepts_boundaries(empty_db):
+    vid = repo.register_volunteer("+48500")
+    repo.update_volunteer_profile(vid, max_distance_km=100, lat=-90, lon=180, available=0)
+    v = repo.get_volunteer(vid)
+    assert (v["max_distance_km"], v["lat"], v["lon"], v["available"]) == (100, -90, 180, 0)
+    repo.update_volunteer_profile(vid, max_distance_km=0.1, available=True)
+
+
+def test_rejected_profile_changes_nothing(empty_db):
+    vid = repo.register_volunteer("+48500")
+    repo.update_volunteer_profile(vid, lat=LAT, lon=LON)
+    with pytest.raises(repo.RuleViolation):
+        repo.update_volunteer_profile(vid, lat=LAT + 1, max_distance_km=0)
+    assert repo.get_volunteer(vid)["lat"] == LAT
+
+
+def test_find_volunteers_survives_zero_distance_in_db(empty_db):
+    v = _vol(1)
+    with db.conn() as c:
+        c.execute("UPDATE volunteers SET max_distance_km=0 WHERE id=?", (v,))      # zła dana spoza API
+    found = repo.find_volunteers(LAT, LON)                                          # nie rzuca ZeroDivisionError
+    assert [f["id"] for f in found] == [v] and found[0]["distance_km"] == 0           # zasięg 0 traktowany jak 0,1 km
+    assert repo.find_volunteers(LAT + 0.01, LON) == []                                # ~1,1 km: poza zasięgiem

@@ -534,6 +534,14 @@ def register_volunteer(phone, actor="system", c=None, **profile):
         return vid
 
 
+def _check_number(fields, name, lo, hi, lo_open=False):
+    if name not in fields:
+        return
+    v = fields[name]
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)             or v < lo or v > hi or (lo_open and v == lo):
+        raise RuleViolation(f"{name}: liczba z zakresu {'(' if lo_open else '['}{lo}, {hi}]")
+
+
 def update_volunteer_profile(volunteer_id, actor="agent", c=None, **fields):
     bad = set(fields) - _PROFILE_FIELDS
     if bad or not fields:
@@ -544,6 +552,11 @@ def update_volunteer_profile(volunteer_id, actor="agent", c=None, **fields):
             raise RuleViolation(f"nieznane umiejętności: {sorted(unknown)}")
     if "trust_level" in fields and fields["trust_level"] not in (1, 2, 3):
         raise RuleViolation("trust_level: 1..3")
+    _check_number(fields, "max_distance_km", 0, 100, lo_open=True)
+    _check_number(fields, "lat", -90, 90)
+    _check_number(fields, "lon", -180, 180)
+    if "available" in fields and (isinstance(fields["available"], float) or fields["available"] not in (0, 1)):
+        raise RuleViolation("available: 0 | 1")
     for k in ("profile", "labels"):
         if k in fields:
             fields[k] = _dump(fields[k])
@@ -607,12 +620,13 @@ def find_volunteers(lat, lon, required_skills=None, limit=10, exclude_incident=N
     for v in rows:
         _vol_parse(v)
         d = distance_km(lat, lon, v["lat"], v["lon"])
-        if d > v["max_distance_km"]:
+        reach = max(v["max_distance_km"], 0.1)          # stare/błędne dane (0) nie mogą dzielić przez zero
+        if d > reach:
             continue
         match = len(req & set(v["labels"])) / len(req) if req else 1.0
         if strict_skills and match < 1.0:
             continue
-        prox = max(0.0, 1 - d / v["max_distance_km"])
+        prox = max(0.0, 1 - d / reach)
         v["distance_km"] = round(d, 2)
         v["score"] = round(0.5 * prox + 0.3 * match + 0.2 * (v["trust_level"] - 1) / 2, 3)
         out.append(v)
