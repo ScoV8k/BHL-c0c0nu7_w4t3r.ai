@@ -161,7 +161,7 @@ export function VolunteerTable({
           {table.getHeaderGroups().map((hg) => (
             <TableRow key={hg.id} className="hover:bg-transparent">
               {hg.headers.map((h) => (
-                <TableHead key={h.id} className="h-9 text-xs text-muted-foreground">
+                <TableHead key={h.id} aria-sort={h.column.getIsSorted() === "asc" ? "ascending" : h.column.getIsSorted() === "desc" ? "descending" : undefined} className="h-9 text-xs text-muted-foreground">
                   {h.column.getCanSort() ? (
                     <SortHeader label={String(h.column.columnDef.header)} sorted={h.column.getIsSorted()} onClick={h.column.getToggleSortingHandler()} />
                   ) : (
@@ -180,9 +180,17 @@ export function VolunteerTable({
                 key={row.id}
                 data-state={selected ? "selected" : undefined}
                 onClick={() => onSelect(row.original.id)}
-                onKeyDown={(e) => e.key === "Enter" && onSelect(row.original.id)}
+                aria-selected={selected}
+                // Enter lub spacja na samym wierszu (nie w liście rozwijanej w komórce)
+                onKeyDown={(e) => {
+                  if (e.target !== e.currentTarget) return
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault()
+                    onSelect(row.original.id)
+                  }
+                }}
                 tabIndex={0}
-                className={cn("cursor-pointer", selected && "shadow-[inset_3px_0_0_var(--color-primary)]")}
+                className={cn("cursor-pointer outline-none focus-visible:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset", selected && "shadow-[inset_3px_0_0_var(--color-primary)]")}
               >
                 {row.getVisibleCells().map((cell) => (
                   <TableCell key={cell.id} className="py-1.5">

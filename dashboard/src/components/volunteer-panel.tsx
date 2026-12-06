@@ -2,7 +2,8 @@ import * as React from "react"
 import { XIcon } from "lucide-react"
 
 import { LiveDot } from "@/components/live-dot"
-import { SmsComposer } from "@/components/sms-composer"
+import { SmsComposer, TASK_COMMANDS } from "@/components/sms-composer"
+import { QUESTIONS } from "@/sms/quiz"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ASSIGNMENT_LABEL } from "@/data/incidents"
@@ -10,6 +11,15 @@ import { TRUST_LABEL, VOLUNTEER_STATUS_CLASS as STATUS_CLASS, VOLUNTEER_STATUS_L
 import { useFlash } from "@/lib/use-flash"
 import type { VolunteerTask } from "@/lib/volunteer-tasks"
 import { cn } from "@/lib/utils"
+
+// Szybkie odpowiedzi pasujące do etapu: zgoda (TAK/NIE), quiz (litery tego pytania),
+// pytanie otwarte (bez przycisków), po rejestracji komendy zadania.
+function quickReplies(v: Volunteer): string[] {
+  if (v.regStep == null) return v.status === "nieaktywny" ? ["START"] : TASK_COMMANDS
+  if (v.regStep === 0) return ["TAK", "NIE", "STOP"]
+  const q = QUESTIONS[v.regStep - 1]
+  return q ? [...Object.keys(q.options), "STOP"] : ["STOP"]
+}
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return <h3 className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{children}</h3>
@@ -144,6 +154,7 @@ export function VolunteerPanel({
       <SmsThread v={v} />
       <SmsComposer
         onSend={onSend}
+        quick={quickReplies(v)}
         hint={v.regStep != null ? "Odpowiedz jako wolontariusz (np. TAK, A, B D)" : `Napisz SMS jako ${v.name}`}
       />
     </div>

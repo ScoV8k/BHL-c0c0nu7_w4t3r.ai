@@ -6,6 +6,7 @@ import {
   CircleCheckIcon,
   PauseIcon,
   PlayIcon,
+  PhoneOffIcon,
   SendIcon,
   SirenIcon,
   UserIcon,
@@ -61,6 +62,8 @@ export type DetailsActions = {
   onDispatch: () => void
   audit: AuditEntry[]
   onNotifyNext: () => void
+  onSay: (text: string) => void // ręczna rozmowa: fragment wypowiedzi dzwoniącego
+  onHangUp: () => void
 }
 
 
@@ -89,7 +92,16 @@ function SourceBadge({ field }: { field: Field<unknown> }) {
 }
 
 // Rozmowa na żywo: fragmenty dopisują się na dole, lista sama przewija się do najnowszego.
-function LiveTranscript({ incident }: { incident: Incident }) {
+function LiveTranscript({
+  incident,
+  onSay,
+  onHangUp,
+}: {
+  incident: Incident
+  onSay?: (text: string) => void
+  onHangUp: () => void
+}) {
+  const [text, setText] = React.useState("")
   const ref = React.useRef<HTMLOListElement>(null)
   const n = incident.transcript.length
   React.useEffect(() => {
@@ -109,8 +121,40 @@ function LiveTranscript({ incident }: { incident: Incident }) {
             <span>„{t}”</span>
           </li>
         ))}
-        {n === 0 && <li className="text-muted-foreground">Łączenie…</li>}
+        {n === 0 && (
+          <li className="text-muted-foreground">
+            {onSay ? "Wpisz, co mówi dzwoniący. Każda linijka to fragment z Whispera." : "Łączenie…"}
+          </li>
+        )}
       </ol>
+      {onSay && (
+        <div className="flex flex-col gap-2 border-t border-red-200 pt-2 dark:border-red-900">
+          <form
+            className="flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (!text.trim()) return
+              onSay(text)
+              setText("")
+            }}
+          >
+            <Input
+              autoFocus
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder="Co mówi dzwoniący, np. „Mąż upadł i nie oddycha”"
+              aria-label="Wypowiedź dzwoniącego"
+              className="h-9 bg-background"
+            />
+            <Button type="submit" size="icon" aria-label="Dodaj fragment" title="Dodaj fragment" disabled={!text.trim()}>
+              <SendIcon />
+            </Button>
+          </form>
+          <Button variant="outline" size="sm" className="self-start bg-background" onClick={onHangUp} disabled={n === 0}>
+            <PhoneOffIcon /> Zakończ rozmowę
+          </Button>
+        </div>
+      )}
     </section>
   )
 }
@@ -283,6 +327,8 @@ export function IncidentDetails({
   onDispatch,
   audit,
   onNotifyNext,
+  onSay,
+  onHangUp,
 }: DetailsActions & { incident: Incident }) {
   const [cancelling, setCancelling] = React.useState(false)
   const [reason, setReason] = React.useState("")
@@ -304,7 +350,9 @@ export function IncidentDetails({
           </Button>
         </div>
       )}
-      {incident.callActive && <LiveTranscript incident={incident} />}
+      {incident.callActive && (
+        <LiveTranscript incident={incident} onSay={incident.manual ? onSay : undefined} onHangUp={onHangUp} />
+      )}
       <section className="flex flex-col gap-1">
         <SectionLabel>Streszczenie (LLM)</SectionLabel>
         <p className={cn("-mx-1 px-1 text-sm leading-relaxed", summaryFlash && "value-flash")}>{incident.summary}</p>
@@ -563,14 +611,17 @@ export function IncidentDetails({
                 )}
               </Button>
             )}
-            <Button
-              variant="ghost"
-              className="text-muted-foreground"
-              onClick={() => setCancelling((c) => !c)}
-              aria-expanded={cancelling}
-            >
-              <BanIcon /> Anuluj
-            </Button>
+            {/* Samo „Anuluj” myli się z „zamknij bez zmian”, więc pełna nazwa akcji. */}
+            {!cancelling && (
+              <Button
+                variant="ghost"
+                className="text-muted-foreground"
+                onClick={() => setCancelling(true)}
+                aria-expanded={false}
+              >
+                <BanIcon /> Anuluj zgłoszenie…
+              </Button>
+            )}
           </div>
           {scenario === 1 && (
             <p className="text-xs text-muted-foreground">
@@ -579,7 +630,13 @@ export function IncidentDetails({
           )}
           {cancelling && (
             <form
-              className="flex gap-2"
+              className="flex flex-wrap gap-2"
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.preventDefault() // Esc zamyka tylko formularz, nie cały panel
+                  setCancelling(false)
+                }
+              }}
               onSubmit={(e) => {
                 e.preventDefault()
                 if (!reason.trim()) return
@@ -593,9 +650,13 @@ export function IncidentDetails({
                 onChange={(e) => setReason(e.target.value)}
                 placeholder="Powód anulowania (wymagany)"
                 aria-label="Powód anulowania"
+                className="min-w-0 flex-1 basis-full"
               />
               <Button type="submit" variant="destructive" disabled={!reason.trim()}>
-                <CheckIcon /> Anuluj zgłoszenie
+                <CheckIcon /> Potwierdź anulowanie
+              </Button>
+              <Button type="button" variant="ghost" onClick={() => setCancelling(false)}>
+                Wróć
               </Button>
             </form>
           )}

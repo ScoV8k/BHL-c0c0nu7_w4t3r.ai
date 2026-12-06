@@ -24,7 +24,7 @@ function pinIcon(incident: Incident, selected: boolean) {
     iconSize: [120, 56],
     iconAnchor: [60, 52],
     html: `<div class="incident-pin${selected ? " incident-pin--selected" : ""}" style="--pin:${s.color};--pin-text:${s.text}">
-      <span class="incident-pin__label">#${incident.id}</span>
+      <span class="incident-pin__label">#${incident.id} · ${incident.priority.value}</span>
       <span class="incident-pin__dot"></span>
     </div>`,
   })
@@ -65,10 +65,15 @@ function ResizeWatcher() {
 // Przesuwa mapę do wybranego zgłoszenia (np. po kliknięciu karty na liście).
 function FocusSelected({ incident }: { incident: Incident | null }) {
   const map = useMap()
+  // Zależy też od położenia: podczas rozmowy adres ustala się później (located false → true)
+  // i mapa ma wtedy polecieć na prawdziwe miejsce, a nie zostać w punkcie zastępczym.
+  const lat = incident?.lat
+  const lon = incident?.lon
+  const ready = incident != null && incident.located !== false
   React.useEffect(() => {
-    if (!incident) return
-    map.flyTo([incident.lat, incident.lon], Math.max(map.getZoom(), 13), { duration: 0.6 })
-  }, [incident?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+    if (!ready || lat == null || lon == null) return
+    map.flyTo([lat, lon], Math.max(map.getZoom(), 13), { duration: 0.6 })
+  }, [incident?.id, ready, lat, lon]) // eslint-disable-line react-hooks/exhaustive-deps
   return null
 }
 

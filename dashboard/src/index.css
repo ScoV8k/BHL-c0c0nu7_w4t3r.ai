@@ -220,7 +220,7 @@
 .unit-pin--wyslana { background: #1d4ed8; }
 .unit-pin--na_miejscu { background: #7c3aed; }
 .unit-pin--powrot { background: #64748b; }
-.unit-pin--niedostepna { background: #9ca3af; }
+.unit-pin--niedostepna { background: #6b7280; } /* ciemniejszy szary: biała litera ma kontrast >= 4.5:1 */
 .dark .unit-pin { border-color: #111827; }
 
 /* Podświetlenie świeżo zmienionej wartości (rozmowa na żywo) */
@@ -246,5 +246,5 @@
   box-shadow: 0 1px 4px rgb(0 0 0 / 0.35);
 }
 .volunteer-pin--busy { background: #b45309; }
-.volunteer-pin--pending { background: #9ca3af; }
+.volunteer-pin--pending { background: #6b7280; }
 .dark .volunteer-pin { border-color: #111827; }

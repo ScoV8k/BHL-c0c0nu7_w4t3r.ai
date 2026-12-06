@@ -2,10 +2,11 @@
 // (fragment → po chwili ocena). Po podłączeniu /ws te same zmiany przyjdą z serwera.
 import * as React from "react"
 
-import { SCENARIO_LABEL, type Field, type Incident, type Priority, type Unit } from "@/data/incidents"
+import { SCENARIO_LABEL, type Field, type Incident, type Labels, type Priority, type Unit } from "@/data/incidents"
 import type { LogFn } from "@/lib/audit"
 import { evaluate } from "@/sim/rules"
-import { SCENES, type Scene } from "@/sim/scenes"
+import { stepFromTranscript } from "@/sim/keyword-labels"
+import { SCENES, type Scene, type SceneStep } from "@/sim/scenes"
 
 const CHUNK_EVERY_MS = 3000 // nowy fragment rozmowy
 const EVAL_DELAY_MS = 1000 // czas "modeli" po fragmencie
@@ -41,13 +42,10 @@ export function useCallSimulator({
     setCalls((prev) => prev.map((i) => (i.id === id ? fn(i) : i)))
   const later = (ms: number, fn: () => void) => timers.current.push(window.setTimeout(fn, ms))
 
-  const start = (sceneId: Scene["id"]) => {
-    const scene = SCENES.find((s) => s.id === sceneId)!
+  // Nowe zgłoszenie w chwili rozpoczęcia rozmowy (status NOWE, bez adresu).
+  const open = (firstLabels: Labels, manual: boolean) => {
     const id = nextId.current++
-    const first = scene.steps[0]
-    const firstEval = evaluate(first.labels, unitsRef.current)
-
-    // Zgłoszenie powstaje od razu, gdy rozmowa się zaczyna (status NOWE, bez adresu).
+    const e = evaluate(firstLabels, unitsRef.current)
     const incident: Incident = {
       id,
       time: now(),
@@ -60,11 +58,12 @@ export function useCallSimulator({
       transcript: [],
       transcriptAt: [],
       callActive: true,
+      manual,
       status: "nowe",
-      priority: ai(firstEval.priority),
-      kind: ai(first.labels.rodzaj_zdarzenia.value),
-      scenario: ai(firstEval.scenario),
-      labels: first.labels,
+      priority: ai(e.priority),
+      kind: ai(firstLabels.rodzaj_zdarzenia.value),
+      scenario: ai(e.scenario),
+      labels: firstLabels,
       reasons: [],
       gap: null,
       skillsRequired: [],
@@ -74,51 +73,71 @@ export function useCallSimulator({
     }
     setCalls((prev) => [incident, ...prev])
     onStart(id)
-    log(id, "ai", "Agent", "create_incident", "Nowa rozmowa 112, zgłoszenie utworzone (status Nowe)")
-
-    scene.steps.forEach((step, n) => {
-      const t = 800 + n * CHUNK_EVERY_MS
-      // 1. Fragment transkrypcji (POST /ingest/transcript).
-      later(t, () =>
-        update(id, (i) => ({
-          ...i,
-          transcript: [...i.transcript, step.chunk],
-          transcriptAt: [...(i.transcriptAt ?? []), new Date().toTimeString().slice(0, 8)],
-        })),
-      )
-      // 2. Ocena po fragmencie: etykiety przeliczane przy każdym fragmencie, potem reguły.
-      later(t + EVAL_DELAY_MS, () => {
-        const e = evaluate(step.labels, unitsRef.current)
-        if (step.location) log(id, "ai", "Agent", "geocode", step.location.address)
-        log(id, "ai", "Agent", "classify_labels", `Etykiety po fragmencie ${n + 1} (basal-omni)`)
-        log(id, "system", "Reguły", "evaluate", `${e.priority} · ${e.scenario}. ${SCENARIO_LABEL[e.scenario]}${e.gap?.windowMin != null && e.gap.etaMin > e.gap.windowMin ? ` · luka ${e.gap.etaMin - e.gap.windowMin} min` : ""}`)
-        update(id, (i) => {
-          return {
-            ...i,
-            summary: step.summary,
-            short: step.short ?? i.short,
-            labels: step.labels,
-            ...(step.location && { ...step.location, located: true }),
-            // Priorytet AI może tylko rosnąć; obniżyć go może operator (jego pole i tak wygrywa w App).
-            priority: RANK[e.priority] < RANK[i.priority.value] ? ai(e.priority) : i.priority,
-            kind: i.kind.value === step.labels.rodzaj_zdarzenia.value ? i.kind : ai(step.labels.rodzaj_zdarzenia.value),
-            scenario: i.scenario.value === e.scenario ? i.scenario : ai(e.scenario),
-            reasons: e.reasons,
-            gap: e.gap,
-            skillsRequired: e.skillsRequired,
-          }
-        })
-      })
-    })
-
-    // 3. Koniec rozmowy: zgłoszenie OCENIONE; scenariusze z wolontariuszami startują automatycznie.
-    const end = 800 + scene.steps.length * CHUNK_EVERY_MS
-    later(end, () => {
-      update(id, (i) => ({ ...i, callActive: false, status: "ocenione" }))
-      log(id, "system", "System", "call_end", "Rozmowa zakończona → Ocenione")
-    })
-    later(end + 600, () => onEnd(id))
+    log(id, "ai", "Agent", "create_incident", `Nowa rozmowa 112${manual ? " (wpisywana ręcznie)" : ""}, zgłoszenie utworzone (status Nowe)`)
+    return id
   }
 
-  return { calls, start, scenes: SCENES }
+  // 1. Fragment transkrypcji (POST /ingest/transcript).
+  const addChunk = (id: number, chunk: string) =>
+    update(id, (i) => ({
+      ...i,
+      transcript: [...i.transcript, chunk],
+      transcriptAt: [...(i.transcriptAt ?? []), new Date().toTimeString().slice(0, 8)],
+    }))
+
+  // 2. Ocena po fragmencie: etykiety, potem reguły.
+  const applyStep = (id: number, step: SceneStep, n: number) => {
+    const e = evaluate(step.labels, unitsRef.current)
+    if (step.location) log(id, "ai", "Agent", "geocode", step.location.address)
+    log(id, "ai", "Agent", "classify_labels", `Etykiety po fragmencie ${n + 1} (basal-omni)`)
+    log(id, "system", "Reguły", "evaluate", `${e.priority} · ${e.scenario}. ${SCENARIO_LABEL[e.scenario]}${e.gap?.windowMin != null && e.gap.etaMin > e.gap.windowMin ? ` · luka ${e.gap.etaMin - e.gap.windowMin} min` : ""}`)
+    update(id, (i) => ({
+      ...i,
+      summary: step.summary,
+      short: step.short ?? i.short,
+      labels: step.labels,
+      ...(step.location && { ...step.location, located: true }),
+      // Priorytet AI może tylko rosnąć; obniżyć go może operator (jego pole i tak wygrywa w App).
+      priority: RANK[e.priority] < RANK[i.priority.value] ? ai(e.priority) : i.priority,
+      kind: i.kind.value === step.labels.rodzaj_zdarzenia.value ? i.kind : ai(step.labels.rodzaj_zdarzenia.value),
+      scenario: i.scenario.value === e.scenario ? i.scenario : ai(e.scenario),
+      reasons: e.reasons,
+      gap: e.gap,
+      skillsRequired: e.skillsRequired,
+    }))
+  }
+
+  // 3. Koniec rozmowy: OCENIONE; scenariusze z wolontariuszami startują automatycznie.
+  const end = (id: number) => {
+    update(id, (i) => ({ ...i, callActive: false, status: "ocenione" }))
+    log(id, "system", "System", "call_end", "Rozmowa zakończona → Ocenione")
+    later(600, () => onEnd(id))
+  }
+
+  // Rozmowa ze skryptu sceny (demo).
+  const start = (sceneId: Scene["id"]) => {
+    const scene = SCENES.find((s) => s.id === sceneId)!
+    const id = open(scene.steps[0].labels, false)
+    scene.steps.forEach((step, n) => {
+      const t = 800 + n * CHUNK_EVERY_MS
+      later(t, () => addChunk(id, step.chunk))
+      later(t + EVAL_DELAY_MS, () => applyStep(id, step, n))
+    })
+    later(800 + scene.steps.length * CHUNK_EVERY_MS, () => end(id))
+  }
+
+  // Rozmowa wpisywana ręcznie: każda linijka = fragment z Whispera, etykiety ze słów kluczowych.
+  const transcripts = React.useRef<Record<number, string[]>>({})
+  const startManual = () => {
+    const id = open(stepFromTranscript([]).labels, true)
+    transcripts.current[id] = []
+  }
+  const say = (id: number, text: string) => {
+    const t = [...(transcripts.current[id] ?? []), text.trim()]
+    transcripts.current[id] = t
+    addChunk(id, text.trim())
+    later(EVAL_DELAY_MS, () => applyStep(id, stepFromTranscript(t), t.length - 1))
+  }
+
+  return { calls, start, startManual, say, hangUp: end, scenes: SCENES }
 }

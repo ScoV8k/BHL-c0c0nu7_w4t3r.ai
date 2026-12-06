@@ -49,7 +49,7 @@ export function NewNumberPanel({
           </li>
         ))}
       </ol>
-      <SmsComposer onSend={send} hint="Napisz SMS, np. START" />
+      <SmsComposer onSend={send} hint="Napisz SMS, np. START" quick={["START"]} />
     </div>
   )
 }

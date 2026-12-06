@@ -2,7 +2,7 @@
 // Docelowo: POST /sms/inbound do backendu, a zmiany wracają przez /ws.
 import * as React from "react"
 
-import { ASSIGNMENT_LABEL, type Incident } from "@/data/incidents"
+import { ASSIGNMENT_LABEL, type AssignmentStatus, type Incident } from "@/data/incidents"
 import { VOLUNTEERS, type Sms, type Volunteer } from "@/data/volunteers"
 import type { LogFn } from "@/lib/audit"
 import { findVolunteer, handleSms, RESPONSE_TIMEOUT_MS } from "@/sms/handle-sms"
@@ -10,6 +10,7 @@ import { findVolunteer, handleSms, RESPONSE_TIMEOUT_MS } from "@/sms/handle-sms"
 const REPLY_DELAY_MS = 700 // system odpowiada chwilę po SMS-ie
 const time = () => new Date().toTimeString().slice(0, 8)
 const stamp = () => Date.now()
+const ACTIVE_ASSIGNMENT: AssignmentStatus[] = ["powiadomiony", "zgoda", "w_toku"]
 
 export function useVolunteers({
   incidentsRef,
@@ -79,8 +80,10 @@ export function useVolunteers({
       const mine = patch.volunteers?.find((a) => a.volunteer === v!.name)
       const effect = patch.status === "zakonczone" ? "zgłoszenie zamknięte" : patch.problem ? "zgłoszenie wraca do operatora" : mine ? ASSIGNMENT_LABEL[mine.status].toLowerCase() : ""
       log(incidentId, "wolontariusz", v!.name, "handle_sms_reply", `SMS „${text.trim()}” → ${effect}`)
-      // NIE → od razu kolejny kandydat (po chwili, gdy stan zgłoszenia się odświeży)
-      if (mine?.status === "odmowa") later(1200, () => notify(incidentId))
+      // NIE albo STOP w trakcie zadania → kolejny kandydat (po chwili, gdy stan zgłoszenia się odświeży).
+      // PROBLEM też daje "przerwany", ale wstrzymuje wolontariuszy: decyzja należy do operatora.
+      const dropped = mine?.status === "odmowa" || (mine?.status === "przerwany" && !patch.problem)
+      if (dropped) later(1200, () => notify(incidentId))
     })
     if (id != null) replyLater(id, res.replies)
     return { id, replies: res.replies }
@@ -125,5 +128,32 @@ export function useVolunteers({
     })
   }
 
-  return { volunteers, sendSms, notify }
+  // Operator zamknął lub anulował zgłoszenie: aktywni wolontariusze dostają SMS i ich przydział jest przerwany.
+  // Stabilna funkcja (tylko refy i stabilne zależności), żeby można jej było użyć w useCallback w App.
+  const releaseVolunteers = React.useCallback(
+    (incidentId: number, status: "zakonczone" | "anulowane") => {
+      const incident = incidentsRef.current?.find((i) => i.id === incidentId)
+      if (!incident) return
+      const active = incident.volunteers.filter((a) => ACTIVE_ASSIGNMENT.includes(a.status))
+      if (active.length === 0) return
+      updateIncident(incidentId, {
+        volunteers: incident.volunteers.map((a) =>
+          ACTIVE_ASSIGNMENT.includes(a.status) ? { ...a, status: "przerwany" as const } : a,
+        ),
+      })
+      const text =
+        status === "zakonczone"
+          ? `Zgłoszenie #${incidentId} zostało zamknięte przez operatora. Nie musisz już jechać, dziękujemy!`
+          : `Zgłoszenie #${incidentId} zostało anulowane. Nie musisz już jechać, dziękujemy!`
+      const names = active.map((a) => a.volunteer)
+      ref.current = ref.current.map((v) =>
+        names.includes(v.name) ? { ...v, sms: [...v.sms, { from: "system" as const, text, at: time() }] } : v,
+      )
+      setVolunteers(ref.current)
+      log(incidentId, "system", "System", "notify_volunteers", `SMS o ${status === "zakonczone" ? "zamknięciu" : "anulowaniu"} → ${names.join(", ")}`)
+    },
+    [incidentsRef, updateIncident, log],
+  )
+
+  return { volunteers, sendSms, notify, releaseVolunteers }
 }

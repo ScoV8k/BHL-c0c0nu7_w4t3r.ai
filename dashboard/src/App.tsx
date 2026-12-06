@@ -85,13 +85,17 @@ export default function App() {
 
   // Zmiana z panelu operatora: zapis + dziennik; zamknięcie lub anulowanie zwalnia jednostki.
   const release = fleet.release
+  const releaseVolunteers = vol.releaseVolunteers
   const changeByOperator = React.useCallback(
     (id: number, patch: IncidentPatch) => {
       updateIncident(id, patch)
       describePatch(patch).forEach(([tool, text]) => log(id, "operator", "Operator", tool, text))
-      if (patch.status === "zakonczone" || patch.status === "anulowane") release(id)
+      if (patch.status === "zakonczone" || patch.status === "anulowane") {
+        release(id)
+        releaseVolunteers(id, patch.status) // wolontariusze w drodze dostają SMS, że nie muszą jechać
+      }
     },
-    [updateIncident, log, release],
+    [updateIncident, log, release, releaseVolunteers],
   )
   // Wysyłka jednostek: operator zatwierdza propozycję (akcja groźna = zgoda człowieka).
   const dispatchUnits = (i: Incident) => {
@@ -114,6 +118,7 @@ export default function App() {
     return r.id
   })
   const tasks = React.useMemo(() => tasksByVolunteer(incidents), [incidents])
+  const busyVolunteers = React.useMemo(() => new Set(tasks.keys()), [tasks])
   const [volunteerQuery, setVolunteerQuery] = React.useState("")
   const visibleVolunteers = React.useMemo(() => {
     const q = volunteerQuery.trim().toLocaleLowerCase("pl")
@@ -126,6 +131,20 @@ export default function App() {
 
   const showPanel =
     view === "wolontariusze" ? selectedVolunteer != null || selectedVolunteerId === "new" : selected != null
+
+  // Esc zamyka panel z prawej. Listy i okna Radix same obsługują Esc (wtedy defaultPrevented),
+  // a w polu tekstowym Esc nie zamyka panelu, żeby nie zgubić wpisywanego tekstu.
+  React.useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return
+      const t = e.target as HTMLElement | null
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return
+      if (view === "wolontariusze") setSelectedVolunteerId(null)
+      else setSelectedId(null)
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [view])
 
   return (
     <ThemeProvider>
@@ -158,6 +177,7 @@ export default function App() {
                   <DemoControls
                     scenes={sim.scenes}
                     onCall={sim.start}
+                    onManualCall={sim.startManual}
                     overloaded={fleet.overloaded}
                     onToggleLoad={() => fleet.setOverloaded((v) => !v)}
                   />
@@ -215,7 +235,7 @@ export default function App() {
                     incidents={visible}
                     units={units}
                     volunteers={volunteers}
-                    busyVolunteers={new Set(tasks.keys())}
+                    busyVolunteers={busyVolunteers}
                     selectedId={selectedId}
                     onSelect={setSelectedId}
                   />
@@ -254,6 +274,8 @@ export default function App() {
                   onDispatch={() => dispatchUnits(selected)}
                   audit={audit[selected.id] ?? []}
                   onNotifyNext={() => vol.notify(selected.id)}
+                  onSay={(text) => sim.say(selected.id, text)}
+                  onHangUp={() => sim.hangUp(selected.id)}
                   onClose={() => setSelectedId(null)}
                 />
               </aside>

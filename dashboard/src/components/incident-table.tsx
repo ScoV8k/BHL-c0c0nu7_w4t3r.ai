@@ -44,6 +44,7 @@ function OperatorDot({ field }: { field: Field<unknown> }) {
   return (
     <span
       className="size-1.5 shrink-0 rounded-full bg-blue-600 dark:bg-blue-400"
+      role="img"
       title={`Zmienione przez operatora, ${field.at}`}
       aria-label="zmienione przez operatora"
     />
@@ -276,7 +277,7 @@ ${row.original.address}`}>
               className="rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium whitespace-nowrap text-amber-900 dark:bg-amber-950 dark:text-amber-300"
               title={`Etykiety z pewnością poniżej ${CONFIDENCE_REVIEW_THRESHOLD * 100}%`}
             >
-              {n} {n === 1 ? "etykieta" : "etykiety"}
+              {n} {n === 1 ? "etykieta" : n < 5 ? "etykiety" : "etykiet"}
             </span>
           )
         },
@@ -325,6 +326,7 @@ ${row.original.address}`}>
               {hg.headers.map((h) => (
                 <TableHead
                   key={h.id}
+                  aria-sort={h.column.getIsSorted() === "asc" ? "ascending" : h.column.getIsSorted() === "desc" ? "descending" : undefined}
                   className="h-9 text-xs text-muted-foreground"
                   title={(h.column.columnDef.meta as { title?: string } | undefined)?.title}
                 >
@@ -356,10 +358,18 @@ ${row.original.address}`}>
                 data-state={selected ? "selected" : undefined}
                 // pointerdown, nie click: lista rozwijana w komórce przechwytuje click, a wiersz ma się zaznaczyć też przy edycji
                 onPointerDown={() => onSelect(i.id)}
-                onKeyDown={(e) => e.key === "Enter" && onSelect(i.id)}
+                aria-selected={selected}
+                // Enter lub spacja na samym wierszu (nie w liście rozwijanej w komórce)
+                onKeyDown={(e) => {
+                  if (e.target !== e.currentTarget) return
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault()
+                    onSelect(i.id)
+                  }
+                }}
                 tabIndex={0}
                 className={cn(
-                  "cursor-pointer",
+                  "cursor-pointer outline-none focus-visible:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
                   selected && "shadow-[inset_3px_0_0_var(--color-primary)]",
                   isFinished(i) && "text-muted-foreground",
                 )}

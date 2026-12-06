@@ -1,6 +1,8 @@
 import * as React from "react"
 import { ChevronDownIcon, MapIcon } from "lucide-react"
 
+import { PRIORITY_STYLE, type Priority } from "@/data/incidents"
+
 // Legenda mapy: kształt mówi, CO to jest (pinezka, kwadrat, kółko), kolor mówi, w jakim jest stanie.
 function Item({ swatch, label }: { swatch: React.ReactNode; label: string }) {
   return (
@@ -49,7 +51,12 @@ export function MapLegend() {
       </button>
       <div className="flex gap-5">
         <ul className="flex flex-col gap-1">
-          <Item swatch={<span className="rounded border-2 border-red-700 bg-white px-1 text-[9px] font-bold text-red-700">#</span>} label="Zgłoszenie (kolor = priorytet)" />
+          {/* Kolor pinezki = priorytet; na etykiecie też jest P1–P4, więc nie trzeba rozróżniać barw. */}
+          {(Object.keys(PRIORITY_STYLE) as Priority[]).map((p) => (
+            <Item key={p} swatch={circle(PRIORITY_STYLE[p].color)} label={`Zgłoszenie ${p}: ${PRIORITY_STYLE[p].label.toLowerCase()}`} />
+          ))}
+        </ul>
+        <ul className="flex flex-col gap-1">
           <Item swatch={square("#15803d")} label="Jednostka wolna" />
           <Item swatch={square("#1d4ed8")} label="Jednostka w drodze" />
           <Item swatch={square("#7c3aed")} label="Jednostka na miejscu" />
@@ -58,7 +65,7 @@ export function MapLegend() {
         <ul className="flex flex-col gap-1">
           <Item swatch={circle("#0f766e")} label="Wolontariusz wolny" />
           <Item swatch={circle("#b45309")} label="Wolontariusz z zadaniem" />
-          <Item swatch={circle("#9ca3af")} label="Wolontariusz oczekuje" />
+          <Item swatch={circle("#6b7280")} label="Wolontariusz oczekuje" />
         </ul>
       </div>
       <p className="mt-1 text-[10px] text-muted-foreground">K karetka · S straż · P policja · W wolontariusz</p>

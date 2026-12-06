@@ -59,7 +59,10 @@ export function handleSms(raw: string, v: Volunteer | null, incidents: Incident[
     }
     if (v.regStep <= QUESTIONS.length) {
       const q = QUESTIONS[v.regStep - 1]
-      const letters = [...new Set(cmd.replace(/[^A-D]/g, "").split("").filter(Boolean))]
+      // Tylko same litery (np. "B", "B D", "b,d"). Słowa typu "WIECZOREM" czy "TAK" nie mogą
+      // zamienić się w odpowiedź przez przypadkowe litery A–D w środku.
+      const compact = cmd.replace(/[\s,;.]+/g, "")
+      const letters = /^[A-D]+$/.test(compact) ? [...new Set(compact.split(""))] : []
       const valid = letters.length > 0 && letters.every((l) => q.options[l]) && (q.multi || letters.length === 1)
       if (!valid) return { replies: [`Odpowiedz ${q.multi ? "literą lub kilkoma literami" : "jedną literą"}. ${q.text}`] }
       let patch: Partial<Volunteer> = {}
@@ -80,7 +83,16 @@ export function handleSms(raw: string, v: Volunteer | null, incidents: Incident[
   }
 
   if (cmd === "START") {
-    if (v.status === "nieaktywny") return { volunteer: { status: "aktywny" }, replies: ["Witamy z powrotem, profil znów jest aktywny."] }
+    if (v.status === "nieaktywny") {
+      // Powrót tylko z kompletnym profilem i zgodą. Kto odmówił zgody albo przerwał quiz (STOP),
+      // zaczyna rejestrację od nowa, inaczej byłby aktywny bez zgody i bez profilu.
+      const complete = v.consent && v.availability != null && v.maxKm != null && v.limits != null
+      if (complete) return { volunteer: { status: "aktywny" }, replies: ["Witamy z powrotem, profil znów jest aktywny."] }
+      return {
+        volunteer: { status: "szkic", consent: false, regStep: 0, skills: [], availability: null, maxKm: null, limits: null },
+        replies: [CONSENT],
+      }
+    }
     return { replies: ["Jesteś już zarejestrowany. " + HELP] }
   }
 

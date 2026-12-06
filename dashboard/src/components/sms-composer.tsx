@@ -5,8 +5,18 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 
 // Pole do pisania SMS-a jako ten wolontariusz (symulator telefonu). Szybkie komendy z Worda pod spodem.
-const QUICK = ["TAK", "NIE", "KONIEC", "PROBLEM", "STOP"]
-export function SmsComposer({ onSend, hint }: { onSend: (text: string) => void; hint: string }) {
+// Domyślne komendy cyklu zadania. Inny etap rozmowy (nowy numer, zgoda, quiz) podaje własną listę.
+// eslint-disable-next-line react-refresh/only-export-components
+export const TASK_COMMANDS = ["TAK", "NIE", "KONIEC", "PROBLEM", "STOP"]
+export function SmsComposer({
+  onSend,
+  hint,
+  quick = TASK_COMMANDS,
+}: {
+  onSend: (text: string) => void
+  hint: string
+  quick?: string[]
+}) {
   const [text, setText] = React.useState("")
   const send = (t: string) => {
     if (!t.trim()) return
@@ -33,13 +43,15 @@ export function SmsComposer({ onSend, hint }: { onSend: (text: string) => void; 
           <SendIcon />
         </Button>
       </form>
-      <div className="flex flex-wrap gap-1.5">
-        {QUICK.map((q) => (
-          <Button key={q} type="button" variant="outline" size="xs" onClick={() => send(q)}>
-            {q}
-          </Button>
-        ))}
-      </div>
+      {quick.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {quick.map((q) => (
+            <Button key={q} type="button" variant="outline" size="xs" onClick={() => send(q)}>
+              {q}
+            </Button>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

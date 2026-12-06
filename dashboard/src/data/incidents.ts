@@ -80,6 +80,7 @@ export type Incident = {
   cancelReason?: string
   // Rozmowa na żywo (symulator lub /ws): fragmenty dochodzą, pola zmieniają się w trakcie.
   callActive?: boolean
+  manual?: boolean // rozmowa wpisywana ręcznie w symulatorze (operator pisze, co mówi dzwoniący)
   transcriptAt?: string[] // godzina każdego fragmentu (transcript_chunks.czas)
   located?: boolean // false = adres jeszcze nieustalony (bez pinezki na mapie)
   problem?: string // SMS PROBLEM od wolontariusza: zgłoszenie wraca do kolejki operatora

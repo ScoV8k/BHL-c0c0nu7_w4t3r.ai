@@ -1,4 +1,4 @@
-import { ChevronDownIcon, PhoneIncomingIcon, TrendingUpIcon, Undo2Icon } from "lucide-react"
+import { ChevronDownIcon, PhoneCallIcon, PhoneIncomingIcon, TrendingUpIcon, Undo2Icon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -15,19 +15,24 @@ import type { Scene } from "@/sim/scenes"
 export function DemoControls({
   scenes,
   onCall,
+  onManualCall,
   overloaded,
   onToggleLoad,
 }: {
   scenes: Scene[]
   onCall: (id: Scene["id"]) => void
+  onManualCall: () => void
   overloaded: boolean
   onToggleLoad: () => void
 }) {
   return (
     <div className="flex items-center gap-2">
+      <Button size="sm" onClick={onManualCall} title="Rozmowa 112 wpisywana ręcznie: każda linijka to fragment z Whispera">
+        <PhoneCallIcon /> Nowa rozmowa
+      </Button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button size="sm">
+          <Button size="sm" variant="outline">
             <PhoneIncomingIcon /> Symuluj rozmowę <ChevronDownIcon />
           </Button>
         </DropdownMenuTrigger>
