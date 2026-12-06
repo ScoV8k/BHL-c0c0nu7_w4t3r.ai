@@ -11,6 +11,8 @@ export default defineConfig({
     proxy: {
       // BHL_API_URL: inny adres backendu (np. drugi backend testowy na innym porcie)
       '/api': { target: process.env.BHL_API_URL ?? 'http://localhost:8000', rewrite: (p) => p.replace(/^\/api/, ''), ws: true },
+      // Whisper na żywo (whisper/live_server.py): fragmenty audio z mikrofonu
+      '/whisper': { target: 'http://localhost:8001', rewrite: (p) => p.replace(/^\/whisper/, '') },
     },
   },
   resolve: {

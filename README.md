@@ -13,7 +13,18 @@
 Start: `pip install -r requirements.txt && python -m backend.app.db`
 Każdy pracuje na swojej gałęzi (`feature/...`), małe PR-y do `main`.
 
-## Demo: pełny workflow z dashboardu
+## Uruchomienie na pokaz
+
+```
+python start_demo.py --reset
+```
+
+Jedna komenda uruchamia backend, Whispera na żywo, basal-serve, potok AI (worker) i dashboard, sprawdza Ollamę
+i otwiera http://localhost:5173. Ctrl+C zatrzymuje wszystko. Szczegóły i zmienne (`BASAL_SERVE`, `BASAL_MODEL`)
+na początku `start_demo.py`. Wymaga: zależności z `requirements.txt`, `npm install` w `dashboard/`, działającej Ollamy
+z modelem `qwen3:4b` i zainstalowanego basal-serve (`basal/README.md`).
+
+## Demo bez mikrofonu: nagrania i rozmowa z wolontariuszem
 ```bash
 pip install -r requirements.txt
 ollama serve & ollama pull qwen3:4b             # bez modelu przycisk zwróci komunikat "Nie znaleziono modelu ..."

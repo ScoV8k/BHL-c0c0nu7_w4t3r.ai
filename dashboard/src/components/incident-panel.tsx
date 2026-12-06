@@ -35,11 +35,11 @@ export function IncidentPanel({
               className={cn(priorityFlash && "ring-2 ring-amber-400 ring-offset-1")}
             />
           )}
-          <span className="text-sm text-muted-foreground">
+          <span className="text-sm whitespace-nowrap text-muted-foreground">
             {STATUS_LABEL[incident.status]} · {incident.time}
           </span>
           {incident.callActive && (
-            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-red-700 dark:text-red-400">
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium whitespace-nowrap text-red-700 dark:text-red-400">
               <LiveDot /> rozmowa trwa
             </span>
           )}

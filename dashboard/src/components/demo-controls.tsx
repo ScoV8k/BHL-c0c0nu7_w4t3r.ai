@@ -1,4 +1,4 @@
-import { ChevronDownIcon, FileAudioIcon, KeyboardIcon, LoaderIcon, PhoneCallIcon, PhoneIncomingIcon, TrendingUpIcon, Undo2Icon } from "lucide-react"
+import { ChevronDownIcon, FileAudioIcon, LoaderIcon, PhoneCallIcon, PhoneIncomingIcon, TrendingUpIcon, Undo2Icon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -12,8 +12,8 @@ import {
 import type { Scene } from "@/sim/scenes"
 
 // Sterowanie demo: rozmowa ze skryptu sceny i obciążenie floty (scena C).
-// Tryb bazy (onRecordedCall): "Nowe zgłoszenie" losuje nagranie z data/audio i puszcza je przez cały workflow
-// w backendzie (Whisper -> potok AI -> reguły -> wolontariusze); rozmowa wpisywana ręcznie jest w menu.
+// Tryb bazy (onRecordedCall): "Z nagrania" losuje plik z data/audio i puszcza go przez cały workflow
+// (Whisper -> modele -> reguły -> wolontariusze -> agent); konkretne nagranie w menu "Symuluj rozmowę".
 export function DemoControls({
   scenes,
   onCall,
@@ -35,22 +35,22 @@ export function DemoControls({
 }) {
   return (
     <div className="flex items-center gap-2">
-      {onRecordedCall ? (
+      <Button size="sm" onClick={onManualCall} title="Rozmowa 112 na żywo: mikrofon → Whisper → potok AI (albo tekst wpisany ręcznie, gdy nie ma mikrofonu)">
+        <PhoneCallIcon /> Nowa rozmowa
+      </Button>
+      {onRecordedCall && (
         <Button
           size="sm"
+          variant="outline"
           onClick={() => onRecordedCall()}
           disabled={busy || audioFiles.length === 0}
           title={
             audioFiles.length === 0
               ? "Brak nagrań w data/audio (python data/scripts/make_demo_audio.py)"
-              : "Losowe nagranie rozmowy 112: Whisper -> LLM czyszczący + basal-omni (Ollama) -> reguły -> wolontariusze. Bez modelu w Ollamie: komunikat o błędzie."
+              : "Losowe nagranie rozmowy 112 przez cały workflow: Whisper -> modele w Ollamie -> reguły -> agent. Bez modelu: komunikat o błędzie."
           }
         >
-          {busy ? <LoaderIcon className="animate-spin" /> : <PhoneCallIcon />} Nowe zgłoszenie
-        </Button>
-      ) : (
-        <Button size="sm" onClick={onManualCall} title="Rozmowa 112 wpisywana ręcznie: każda linijka to fragment z Whispera. Etykiety ze słów kluczowych, reguły liczy symulator (zastępstwo potoku AI).">
-          <PhoneCallIcon /> Nowa rozmowa
+          {busy ? <LoaderIcon className="animate-spin" /> : <FileAudioIcon />} Z nagrania
         </Button>
       )}
       <DropdownMenu>
@@ -71,9 +71,6 @@ export function DemoControls({
                   <FileAudioIcon /> {f}
                 </DropdownMenuItem>
               ))}
-              <DropdownMenuItem onSelect={onManualCall}>
-                <KeyboardIcon /> Wpisz rozmowę ręcznie
-              </DropdownMenuItem>
               <DropdownMenuSeparator />
             </>
           )}

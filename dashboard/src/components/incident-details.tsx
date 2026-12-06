@@ -53,6 +53,7 @@ import { RESPONSE_TIMEOUT_MS } from "@/sms/handle-sms"
 import type { UnitPick } from "@/sim/use-fleet"
 import { LiveDot } from "@/components/live-dot"
 import { AwaitingAi } from "@/components/awaiting-ai"
+import { MicBar, type MicControls } from "@/components/mic-bar"
 import { byOperator } from "@/lib/fields"
 import { useFlash } from "@/lib/use-flash"
 import { cn } from "@/lib/utils"
@@ -69,18 +70,19 @@ export type DetailsActions = {
   onNotifyNext: () => void
   onSay: (text: string) => void // ręczna rozmowa: fragment wypowiedzi dzwoniącego
   onHangUp: () => void
+  mic?: MicControls // rozmowa nagrywana z mikrofonu (Whisper na żywo)
+  onConfirm?: () => void // operator zatwierdza ocenę AI: priorytet, rodzaj i scenariusz stają się jego decyzją
 }
 
 
 // Skąd jest ocena: autor pola "kind" to aktor zapisu w backendzie (simulation.py: ai:basal, ai:llm, keywords;
 // skrypty scen: symulator, dane demo: seed). Panel nie może podpisać heurystyki ani skryptu jako modelu.
-function engineOf(i: Incident): { summary: string; labels: string; warn?: boolean } {
+function engineOf(i: Incident): { labels: string; warn?: boolean } {
   const who = i.kind.source === "ai" ? i.kind.author : ""
-  if (who === "ai:llm") return { summary: "LLM", labels: "LLM, bez basal-omni · do sprawdzenia", warn: true }
-  if (who === "keywords") return { summary: "plan B: pierwsze zdania", labels: "plan B: słowa kluczowe, nie model", warn: true }
-  if (who === "symulator") return { summary: "skrypt demo", labels: "skrypt demo, nie model", warn: true }
-  if (who === "seed") return { summary: "dane demo", labels: "dane demo" }
-  return { summary: "LLM", labels: "basal-omni" }
+  if (who === "ai:llm") return { labels: "z LLM, bez basal-omni · do sprawdzenia", warn: true }
+  if (who === "keywords") return { labels: "plan B: słowa kluczowe, nie model", warn: true }
+  if (who === "symulator") return { labels: "skrypt demo, nie model", warn: true }
+  return { labels: "basal-omni" }
 }
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
@@ -112,10 +114,12 @@ function LiveTranscript({
   incident,
   onSay,
   onHangUp,
+  mic,
 }: {
   incident: Incident
   onSay?: (text: string) => void
   onHangUp: () => void
+  mic?: MicControls
 }) {
   const [text, setText] = React.useState("")
   const ref = React.useRef<HTMLOListElement>(null)
@@ -126,9 +130,9 @@ function LiveTranscript({
   return (
     <section className="flex flex-col gap-2 rounded-lg border border-red-200 bg-red-50/60 p-3 dark:border-red-900 dark:bg-red-950/30">
       <h3 className="flex items-center gap-2 text-[11px] font-medium tracking-wide text-red-800 uppercase dark:text-red-300">
-        <LiveDot /> Rozmowa na żywo · transkrypcja (Whisper)
+        <LiveDot /> Rozmowa na żywo
       </h3>
-      <ol ref={ref} className="flex max-h-48 flex-col gap-2 overflow-y-auto text-sm">
+      <ol ref={ref} className="flex max-h-56 flex-col gap-2 overflow-y-auto text-[15px] leading-snug">
         {incident.transcript.map((t, i) => (
           <li key={i} className={cn("flex gap-2", i === n - 1 && "value-flash")}>
             <span className="shrink-0 pt-px text-xs text-muted-foreground tabular-nums">
@@ -139,13 +143,12 @@ function LiveTranscript({
         ))}
         {n === 0 && (
           <li className="text-muted-foreground">
-            {onSay
-              ? "Wpisz, co mówi dzwoniący. Każda linijka to fragment z Whispera; etykiety liczy symulator ze słów kluczowych."
-              : "Łączenie…"}
+            {mic ? "Słucham…" : onSay ? "Wpisz, co mówi dzwoniący." : "Łączenie…"}
           </li>
         )}
       </ol>
-      {onSay && (
+      {mic && <MicBar {...mic} />}
+      {!mic && onSay && (
         <div className="flex flex-col gap-2 border-t border-red-200 pt-2 dark:border-red-900">
           <form
             className="flex gap-2"
@@ -379,6 +382,8 @@ export function IncidentDetails({
   onNotifyNext,
   onSay,
   onHangUp,
+  mic,
+  onConfirm,
 }: DetailsActions & { incident: Incident }) {
   const [cancelling, setCancelling] = React.useState(false)
   const [reason, setReason] = React.useState("")
@@ -404,11 +409,16 @@ export function IncidentDetails({
         </div>
       )}
       {incident.callActive && (
-        <LiveTranscript incident={incident} onSay={incident.manual ? onSay : undefined} onHangUp={onHangUp} />
+        <LiveTranscript incident={incident} onSay={incident.manual ? onSay : undefined} onHangUp={onHangUp} mic={mic} />
       )}
       <section className="flex flex-col gap-1">
-        <SectionLabel>Streszczenie ({engine.summary})</SectionLabel>
-        <p className={cn("-mx-1 px-1 text-sm leading-relaxed", summaryFlash && "value-flash")}>{incident.summary}</p>
+        <div className="flex items-center justify-between gap-2">
+          <SectionLabel>Streszczenie</SectionLabel>
+          {incident.awaitingAi && <AwaitingAi />}
+        </div>
+        {(!incident.awaitingAi || incident.hasSummary) && (
+          <p className={cn("-mx-1 px-1 text-sm leading-relaxed", summaryFlash && "value-flash")}>{incident.summary}</p>
+        )}
         {!incident.callActive && incident.transcript.length > 0 && (
           // Po rozmowie transkrypcja zostaje jako zapis (transcript_chunks).
           <details className="mt-1 text-sm">
@@ -427,44 +437,26 @@ export function IncidentDetails({
         )}
       </section>
 
-      {incident.awaitingAi ? (
-        // Bez wyniku potoku AI nie pokazujemy domyślnych etykiet z pewnością 0%: wyglądałyby jak ocena.
-        <section className="flex flex-col gap-1 rounded-lg border border-dashed p-3 text-sm">
-          <AwaitingAi className="self-start" />
-          <p className="text-muted-foreground">
-            Etykiety basal-omni, priorytet i scenariusz pojawią się po analizie zgłoszenia. Do tego czasu operator może
-            ustawić pola ręcznie poniżej.
-          </p>
-        </section>
-      ) : (
+      {/* Bez wyniku potoku AI nie pokazujemy domyślnych etykiet z pewnością 0%: wyglądałyby jak ocena. */}
+      {incident.awaitingAi ? null : (
         <>
-      <section className="flex flex-col gap-2">
-        <SectionLabel>Uzasadnienie (reguły)</SectionLabel>
-        <div className="flex flex-wrap gap-1.5">
-          {incident.reasons.map((r) => (
-            <Badge key={r} variant="outline" className="h-auto py-0.5 whitespace-normal">
-              {r}
-            </Badge>
-          ))}
-        </div>
-        <GapBox incident={incident} />
-      </section>
 
       <section className="flex flex-col gap-2">
         <div className="flex items-baseline justify-between gap-2">
-          <SectionLabel>
-            <span className={cn(engine.warn && "text-amber-700 dark:text-amber-400")}>Etykiety ({engine.labels})</span>
-          </SectionLabel>
-          <span className="text-[10px] text-muted-foreground">
-            {incident.callActive ? "poprawki po rozmowie" : "kliknij wartość, by poprawić"}
-          </span>
+          <SectionLabel>Kategorie</SectionLabel>
+          {engine.warn ? (
+            // ocena nie z modelu (plan B albo skrypt demo): operator musi to widzieć
+            <span className="text-[10px] font-medium text-amber-700 dark:text-amber-400">{engine.labels}</span>
+          ) : (
+            <span className="text-[10px] text-muted-foreground">kliknij, by poprawić</span>
+          )}
         </div>
         {(Object.keys(LABEL_AXIS) as (keyof Labels)[]).map((key) => (
           <LabelRow
             key={key}
             k={key}
             label={incident.labels[key]}
-            disabled={finished || !!incident.callActive}
+            disabled={finished}
             onFix={(value) =>
               onChange({
                 labels: {
@@ -483,11 +475,31 @@ export function IncidentDetails({
         {incident.extraLabels && incident.extraLabels.length > 0 && <ExtraLabels labels={incident.extraLabels} />}
       </section>
 
+      <section className="flex flex-col gap-2">
+        <SectionLabel>Uzasadnienie</SectionLabel>
+        {incident.reasons.length > 0 && <div className="flex flex-wrap gap-1.5">
+          {incident.reasons.map((r) => (
+            <Badge key={r} variant="outline" className="h-auto py-0.5 whitespace-normal">
+              {r}
+            </Badge>
+          ))}
+        </div>}
+        <GapBox incident={incident} />
+      </section>
+
         </>
       )}
 
       <section className="flex flex-col gap-3 rounded-lg bg-muted/60 p-3">
-        <SectionLabel>Pola zgłoszenia</SectionLabel>
+        <div className="flex items-center justify-between gap-2">
+          <SectionLabel>Ocena</SectionLabel>
+          {onConfirm && !finished && !incident.awaitingAi &&
+            [incident.priority, incident.kind, incident.scenario].some((f) => f.source !== "operator") && (
+              <Button size="sm" variant="outline" className="h-7 bg-background" onClick={onConfirm}>
+                <CheckIcon /> Zatwierdź
+              </Button>
+            )}
+        </div>
 
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between">

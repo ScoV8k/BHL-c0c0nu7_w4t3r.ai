@@ -148,6 +148,19 @@
 
 - **Potok AI zapisuje wynik i działa w tle** (K1): `ai/worker.py` odpytuje backend (polling co 3 s, prosto i bez zmian w backendzie) zamiast webhooka. Jedna ścieżka zapisu: wynik idzie przez `POST /incidents/{id}/evaluate` z tokenem agenta. Powód pollingu: nie dotykamy backendu ani Whispera, a opóźnienie 3-6 s jest pomijalne wobec czasu LLM.
 
+## Rozmowa nagrywana na żywo podczas pokazu (2026-12-06)
+- Dashboard nagrywa mikrofon w przeglądarce (Web Audio), tnie mowę na fragmenty przy pauzach (0,7 s ciszy, max 10 s)
+  i wysyła je jako PCM 16 kHz mono int16 do `whisper/live_server.py` (port 8001, proxy Vite `/whisper`).
+  Bez webm i ffmpeg: surowe próbki trafiają prosto do faster-whisper.
+- Serwer Whispera nie pisze do bazy sam: tekst idzie do `POST /ingest/transcript` (jedna ścieżka zapisu).
+  Pierwszy fragment zakłada zgłoszenie, cisza i halucynacje (`ai/precleaner.py`) niczego nie tworzą.
+- Etykiety i streszczenie liczy `ai.worker` (Ollama + basal-omni) w pauzach rozmowy, reguły i powiadomienia backend.
+  Dashboard pokazuje zgłoszenie jako „czeka na ocenę AI”, dopóki worker go nie oceni.
+- Tekst wpisany ręcznie i „Symuluj rozmowę” zostają jako zapas, gdy nie ma mikrofonu albo modeli.
+- Uruchomienie na pokaz: `python start_demo.py --reset` (backend :8000, Whisper :8001, basal-serve :8002, worker,
+  dashboard :5173; Ctrl+C zatrzymuje wszystko). Basal na 8002, bo basal-serve i backend domyślnie chcą 8000; worker
+  dostaje `BASAL_URL`. Skrypt wypisuje stan każdej części z przyczyną błędu. Mikrofon działa tylko pod `localhost`.
+
 ## Demo workflow z dashboardu (branch feature/demo-workflow)
 - **„Nowe zgłoszenie” = nagranie przez cały workflow w backendzie**: `POST /simulation/call` losuje plik z `data/audio`, Whisper
   (faster-whisper, `BHL_WHISPER_MODEL`, domyślnie small, CPU int8) oddaje segmenty na bieżąco jako fragmenty rozmowy, potem potok AI
