@@ -2,8 +2,8 @@
 # UWAGA: współrzędne są PRZYBLIŻONE i służą tylko do symulacji ETA, dobór wolontariuszy i punktu na mapie
 # (dane syntetyczne, nie wzorzec do nawigacji). Prawdziwy geokoder (np. Nominatim z OSM offline) = następny krok.
 #
-# Dopasowanie (kolejność): 1) "ulica numer" dokładnie, 2) sama ulica (środek ulicy, precyzja "street"),
-# 3) miejsce (park, plac). Wielkość liter, polskie znaki, "ul."/"al." i część po przecinku są ignorowane.
+# Dopasowanie (kolejność): 1) "ulica numer" dokładnie, 2) numer między znanymi numerami ulicy (ranges, interpolacja),
+# 3) sama ulica (środek ulicy, precyzja "street"), 4) miejsce (park, plac). Wielkość liter, polskie znaki, "ul."/"al." i część po przecinku są ignorowane.
 
 addresses:                       # "ulica numer": [lat, lon]
   "solec 18": [52.2347, 21.0338]
@@ -21,6 +21,19 @@ addresses:                       # "ulica numer": [lat, lon]
   "zlota 44": [52.2321, 21.0020]
   "swietokrzyska 20": [52.2358, 21.0105]
   "plac bankowy 1": [52.2455, 21.0000]
+  # adresy ze zbiorów eval (data/eval) i scen demo - jedna lista dla wszystkich osób w zespole
+  "wal miedzeszynski 401": [52.1995, 21.1235]
+  "pulawska 300": [52.1830, 21.0175]
+  "grochowska 214": [52.2412, 21.0935]
+  "grochowska 120": [52.2394, 21.0772]
+  "jerozolimskie 54": [52.2300, 21.0160]
+  "marszalkowska 14": [52.2330, 21.0125]
+
+ranges:                          # numer domu między dwoma znanymi punktami ulicy: [numer, lat, lon] x2 (precyzja "interpolated")
+  wal miedzeszynski: [[45, 52.2365, 21.0930], [401, 52.1995, 21.1235]]
+  grochowska: [[114, 52.2392, 21.0764], [214, 52.2412, 21.0935]]
+  pulawska: [[100, 52.2000, 21.0208], [300, 52.1830, 21.0175]]
+  marszalkowska: [[14, 52.2330, 21.0125], [100, 52.2253, 21.0165]]
 
 streets:                         # środek ulicy, gdy numeru nie ma w słowniku
   solec: [52.2350, 21.0335]

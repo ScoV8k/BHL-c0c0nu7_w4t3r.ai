@@ -342,19 +342,37 @@ def _apply_plain(c, incident_id, field, value, source, author):
     return {"applied": True, "suggestion": False}
 
 
+def _set_precision(c, incident_id, precision):
+    """Precyzja pozycji z geokodera w fields.position_precision (None = usuń). Nie jest kolumną."""
+    fields = _j(_row(c, "SELECT fields FROM incidents WHERE id=?", (incident_id,))["fields"], {})
+    if precision is None:
+        fields.pop("position_precision", None)
+    else:
+        fields["position_precision"] = {"value": precision, "source": "ai", "at": _now(), "author": "geocoder"}
+    c.execute("UPDATE incidents SET fields=? WHERE id=?", (_dump(fields), incident_id))
+
+
 def _geocode_incident(c, incident_id):
     """Adres -> lat/lon ze słownika demo (geocode.yaml). Pozycji ustawionej przez operatora (lub wpisanej przy tworzeniu
-    zgłoszenia) nie ruszamy; AI poprawia tylko własną. Brak adresu w słowniku = brak pozycji (powiedziane w uzasadnieniu)."""
+    zgłoszenia) nie ruszamy; AI poprawia tylko własną. Nowy adres nieznany geokoderowi = pozycja z geokodera znika
+    (nie zostawiamy współrzędnych starego adresu). Precyzję trafienia zapisujemy w fields.position_precision."""
     row = _row(c, "SELECT address, lat, lon, fields FROM incidents WHERE id=?", (incident_id,))
     hit = geocode.geocode(row["address"])
-    if not hit:
-        return None
     src = _j(row["fields"], {})
     owner = [(src.get(k) or {}).get("source") for k in ("lat", "lon")]
     if row["lat"] is not None and any(o != "ai" for o in owner):
         return None
+    if not hit:
+        if row["lat"] is None and "position_precision" not in src:
+            return None
+        for f in ("lat", "lon"):
+            _set_sourced(c, incident_id, f, None, "ai", "geocoder")
+        _set_precision(c, incident_id, None)
+        audit(c, "geocoder", "geocode_incident", {"id": incident_id, "address": row["address"]}, {"lat": None, "lon": None})
+        return None
     _set_sourced(c, incident_id, "lat", hit["lat"], "ai", "geocoder")
     _set_sourced(c, incident_id, "lon", hit["lon"], "ai", "geocoder")
+    _set_precision(c, incident_id, hit["precision"])
     audit(c, "geocoder", "geocode_incident", {"id": incident_id, "address": row["address"]},
           {"lat": hit["lat"], "lon": hit["lon"], "precision": hit["precision"]})
     return hit
@@ -494,8 +512,13 @@ def run_rules(incident_id, actor="rules", c=None):
         except rules.ConfigError as e:
             raise RuleViolation(str(e))
         result["eta"] = {"services": svc, "volunteer": vol}
+        precision = (_j(inc["fields"], {}).get("position_precision") or {}).get("value")
+        result["eta"]["position_precision"] = precision
         if inc["lat"] is None:
             result["reasons"].append("brak pozycji zgłoszenia (adres nieznany geokoderowi): ETA i dobór wolontariuszy niedostępne")
+        elif precision in geocode.APPROXIMATE:
+            what = {"street": "środek ulicy", "interpolated": "numer interpolowany między znanymi", "place": "miejsce"}[precision]
+            result["reasons"].append(f"pozycja przybliżona ({what}): ETA orientacyjne, do potwierdzenia adresu")
         elif svc is None:
             result["reasons"].append("brak jednostki do policzenia ETA służb")
         evaluate_incident(incident_id, None, None, None, result, actor, c=c)
@@ -636,7 +659,8 @@ def dispatch_units(incident_id, unit_ids, approved_by, actor, c=None):
             raise RuleViolation("zgłoszenie jest zamknięte lub anulowane")
         for uid in unit_ids:
             u = _need(_row(c, "SELECT * FROM units WHERE id=?", (uid,)), "jednostka", uid)
-            if u["status"] != "wolna":
+            queued = u["status"] == "wyslana" and u["incident_id"] is None      # zajęta tylko w symulacji obciążenia
+            if u["status"] != "wolna" and not queued:
                 raise RuleViolation(f"jednostka {u['callsign']} nie jest wolna ({u['status']})")
         for uid in unit_ids:
             c.execute("UPDATE units SET status='wyslana', incident_id=? WHERE id=?", (incident_id, uid))

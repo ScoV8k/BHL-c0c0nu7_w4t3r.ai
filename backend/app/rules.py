@@ -203,6 +203,11 @@ def evaluate(labels, eta=None, current_priority=None, cfg=None):
         scenario = 3
     elif kind in sc["tylko_wolontariusze"]["rodzaje"] and _match(sc["tylko_wolontariusze"]["wymaga"], eff):
         scenario = 1
+    if scenario != 2 and not blocked and gap and gap["gap_min"] > 0 and _match(sc["most_do_sluzb"]["wymaga"], eff):
+        if eta.get("volunteer_min") is None:
+            reasons.append("scenariusz 2 odpada: brak wolnego wolontariusza z wymaganymi umiejętnościami w zasięgu")
+        else:
+            reasons.append(f"scenariusz 2 odpada: wolontariusz ({eta['volunteer_min']:g} min) nie dotrze przed służbami ({eta['services_min']:g} min)")
     reasons.append(f"scenariusz {scenario} ({SCENARIO_NAMES[scenario]})")
 
     # 4. umiejętności, liczba wolontariuszy i jednostek

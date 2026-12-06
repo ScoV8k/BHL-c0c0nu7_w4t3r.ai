@@ -78,3 +78,15 @@ Sprawdzenie mutacyjne: wyłączenie auto-powiadomień, `eta_for`, geokodowania i
 - **Ponowna ocena po ręcznej zmianie etykiety** przez operatora: działa przez `POST /reevaluate`, ale nie ma automatycznego wywołania.
 - **Gdy scenariusz zmieni się na 4** po powiadomieniu wolontariuszy, system ich nie wycofuje (decyzja dla operatora).
 - **Otwarta decyzja R3** (zgoda ACP przy tokenach) bez zmian.
+
+## Poprawki O1–O5 (po przeglądzie orchestration)
+
+| # | Zmiana | Gdzie |
+|---|---|---|
+| O1 | Nowy adres nieznany geokoderowi kasuje starą pozycję z geokodera (lat/lon = null, audyt `geocode_incident`). Pozycja operatora zostaje. Uzasadnienie mówi "brak pozycji". | `repo._geocode_incident` |
+| O2 | `dispatch` przyjmuje jednostkę zajętą tylko w symulacji obciążenia (`wyslana`, `incident_id` NULL) jako kolejkę. Jednostka naprawdę przypisana do innego zgłoszenia nadal daje 422. Zgoda człowieka nadal wymagana (403 bez niej). | `repo.dispatch_units` |
+| O3 | Słownik: adresy z `data/eval` (Wał Miedzeszyński 401, Puławska 300, Grochowska 214 i 120, Jerozolimskie 54, Marszałkowska 14), sekcja `ranges` (interpolacja numeru między znanymi punktami ulicy, precyzja `interpolated`), prefiks "Aleje". | `geocode.py`, `geocode.yaml` |
+| O4 | Precyzja pozycji w `fields.position_precision` i `eta.position_precision`. Dla `street`, `interpolated`, `place` uzasadnienie dodaje "pozycja przybliżona: ETA orientacyjne". | `repo.run_rules` |
+| O5 | Gdy jest luka w pomocy, a scenariusz 2 nie wchodzi, uzasadnienie podaje powód: brak wolnego wolontariusza albo wolontariusz wolniejszy od służb. | `rules.evaluate` |
+
+Współrzędne nowych adresów są przybliżone (dane demo). **Do uzgodnienia w zespole:** osoby A i C muszą użyć w scenach tych samych adresów ze słownika (np. "Długa 12"), inaczej ETA wyjdzie z środka ulicy. Testy: 257 zielonych (21 nowych w `test_orchestration.py`), mutacje (wyłączenie kolejki, czyszczenia pozycji, powodu O5) są wykrywane.

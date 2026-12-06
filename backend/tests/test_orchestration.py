@@ -310,3 +310,107 @@ def test_partial_koniec_with_no_candidates_leaves_suggestion(empty_db):
     inc = repo.get_incident(iid)
     assert r["next"] == [] and inc["status"] != "zakonczone"
     assert any("Zakończyło 1 z 2" in s["note"] for s in inc["suggestions"])
+
+
+# ---------------------------------------------------------------- O1-O5
+def test_o1_new_unknown_address_drops_old_ai_position(client):
+    iid, _ = new_incident(client, "Długa 12", CLEANUP)
+    assert get(client, iid)["lat"] == 52.2494
+    client.post(f"/incidents/{iid}/evaluate", json={"fields": {"address": "Wilcza 7"}})
+    inc = get(client, iid)
+    assert inc["address"] == "Wilcza 7" and inc["lat"] is None and inc["lon"] is None       # nie zostają współrzędne Długiej
+    assert "position_precision" not in inc["fields"]
+    out = client.post(f"/incidents/{iid}/reevaluate").json()
+    assert any("brak pozycji" in x for x in out["rules"]["reasons"]) and out["notified"] == []
+    assert out["rules"]["eta"]["services"] is None and out["rules"]["eta"]["volunteer"] is None
+
+
+def test_o1_operator_position_survives_unknown_address(client):
+    iid = client.post("/ingest/transcript", json={"text": "x"}).json()["incident_id"]
+    for f, val in (("lat", 52.3), ("lon", 21.1)):
+        client.patch(f"/incidents/{iid}", json={"pole": f, "wartosc": val, "zrodlo": "operator", "wersja": get(client, iid)["version"]})
+    client.post(f"/incidents/{iid}/evaluate", json={"fields": {"address": "Wilcza 7"}})
+    assert (get(client, iid)["lat"], get(client, iid)["lon"]) == (52.3, 21.1)
+
+
+def test_o1_known_address_after_unknown_restores_position(client):
+    iid, _ = new_incident(client, "Wilcza 7", CLEANUP)
+    assert get(client, iid)["lat"] is None
+    client.post(f"/incidents/{iid}/evaluate", json={"fields": {"address": "Solec 18"}})
+    assert get(client, iid)["lat"] == 52.2347
+
+
+@pytest.mark.parametrize("text,precision", [
+    ("Wał Miedzeszyński 401", "address"), ("Puławska 300", "address"), ("Grochowska 214", "address"),
+    ("Al. Jerozolimskie 54", "address"), ("Aleje Jerozolimskie 54", "address"), ("Marszałkowska 14", "address"),
+    ("Grochowska 120", "address"), ("Grochowska 150", "interpolated"), ("Puławska 200", "interpolated"),
+    ("Wał Miedzeszyński 200", "interpolated"), ("Grochowska 900", "street")])
+def test_o3_eval_addresses_and_interpolation(text, precision):
+    hit = geocode.geocode(text)
+    assert hit and hit["precision"] == precision
+
+
+def test_o3_interpolation_lies_between_known_points():
+    a, b, mid = (geocode.geocode(x) for x in ("Grochowska 114", "Grochowska 214", "Grochowska 164"))
+    assert min(a["lon"], b["lon"]) < mid["lon"] < max(a["lon"], b["lon"])
+    assert abs(mid["lon"] - (a["lon"] + b["lon"]) / 2) < 0.002
+
+
+def test_o3_eval_address_is_far_from_street_center():
+    """Bez numeru dawaliśmy środek ulicy: Wał Miedzeszyński 401 jest ~5 km dalej, więc ETA różniło się o ponad 10 min."""
+    from backend.app.repo import distance_km
+    exact, center = geocode.geocode("Wał Miedzeszyński 401"), geocode.geocode("Wał Miedzeszyński")
+    assert distance_km(exact["lat"], exact["lon"], center["lat"], center["lon"]) * 60 / 40 > 5
+
+
+def test_o4_approximate_position_is_marked(client):
+    iid, out = new_incident(client, "Długa 99", CLEANUP)                                      # tylko środek ulicy
+    inc = get(client, iid)
+    assert inc["fields"]["position_precision"]["value"] == "street"
+    assert out["rules"]["eta"]["position_precision"] == "street"
+    assert any("pozycja przybliżona" in x for x in inc["evaluation"]["reasons"])
+    iid2, out2 = new_incident(client, "Długa 12", CLEANUP)                                    # dokładny adres: bez ostrzeżenia
+    assert not any("przybliżona" in x for x in get(client, iid2)["evaluation"]["reasons"])
+    assert out2["rules"]["eta"]["position_precision"] == "address"
+    iid3, _ = new_incident(client, "Grochowska 150", CLEANUP)
+    assert any("interpolowany" in x for x in get(client, iid3)["evaluation"]["reasons"])
+
+
+def test_o2_busy_simulation_unit_can_be_queued(client):
+    iid, _ = new_incident(client, "Długa 12", MEDICAL)
+    client.post("/simulation/load", json={"action": "increase", "type": "karetka", "busy_min": 25})
+    units = [u for u in client.get("/resources").json()["units"] if u["type"] == "karetka" and u["status"] == "wyslana" and u["incident_id"] is None]
+    assert units                                                                              # zajęte tylko w symulacji
+    r = client.post(f"/incidents/{iid}/dispatch", json={"unit_ids": [units[0]["id"]], "approved_by": "operator:ala"})
+    assert r.status_code == 200, r.text
+    u = next(x for x in client.get("/resources").json()["units"] if x["id"] == units[0]["id"])
+    assert u["incident_id"] == iid
+    assert get(client, iid)["units_approved"] in (1, True)
+
+
+def test_o2_unit_really_assigned_elsewhere_is_still_rejected(client):
+    a, _ = new_incident(client, "Długa 12", MEDICAL)
+    b, _ = new_incident(client, "Solec 18", MEDICAL)
+    uid = next(u["id"] for u in client.get("/resources").json()["units"] if u["type"] == "karetka" and u["status"] == "wolna")
+    assert client.post(f"/incidents/{a}/dispatch", json={"unit_ids": [uid], "approved_by": "operator:ala"}).status_code == 200
+    assert client.post(f"/incidents/{b}/dispatch", json={"unit_ids": [uid], "approved_by": "operator:ala"}).status_code == 422
+
+
+def test_o2_dispatch_still_needs_approval(client):
+    iid, _ = new_incident(client, "Długa 12", MEDICAL)
+    client.post("/simulation/load", json={"action": "increase", "type": "karetka", "busy_min": 25})
+    uid = next(u["id"] for u in client.get("/resources").json()["units"] if u["type"] == "karetka")
+    assert client.post(f"/incidents/{iid}/dispatch", json={"unit_ids": [uid]}).status_code == 403
+
+
+def test_o5_reason_when_no_volunteer_available():
+    from backend.app import rules
+    lab = {k: {"value": v, "confidence": 0.9} for k, v in MEDICAL.items()}
+    out = rules.evaluate(lab, eta={"services_min": 28, "volunteer_min": None})
+    assert out["scenario"] == 4 and any("scenariusz 2 odpada: brak wolnego wolontariusza" in r for r in out["reasons"])
+    slow = rules.evaluate(lab, eta={"services_min": 28, "volunteer_min": 40})
+    assert any("nie dotrze przed służbami" in r for r in slow["reasons"])
+    fast = rules.evaluate(lab, eta={"services_min": 28, "volunteer_min": 6})
+    assert fast["scenario"] == 2 and not any("odpada" in r for r in fast["reasons"])
+    ok = rules.evaluate(lab, eta={"services_min": 3, "volunteer_min": None})                  # brak luki: nie ma czego tłumaczyć
+    assert not any("odpada" in r for r in ok["reasons"])

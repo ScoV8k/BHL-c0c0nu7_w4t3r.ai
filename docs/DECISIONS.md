@@ -84,3 +84,7 @@
 - "Zwiększ obciążenie": `POST /simulation/load` zajmuje wolne jednostki typu na zadany czas; `reset` zwalnia tylko takie sztucznie zajęte.
 - Nie wdrożone: F4 (agent ACP na `origin/main-agent`, potok AI na `origin/feature/llm-cleaner`: oba oparte na starym `main`, wymagają osobnego
   przeglądu i merge'a) oraz F5 (dashboard podpięty do API: osoba D).
+
+- **Pozycja z geokodera znika przy nowym nieznanym adresie** (O1): lepszy brak ETA z jasnym uzasadnieniem niż ETA do starego adresu. Pozycji operatora nie ruszamy.
+- **Kolejka jednostek** (O2): jednostka zajęta w symulacji obciążenia może zostać przypisana (operator zatwierdza); ETA liczy wtedy czas do jej zwolnienia.
+- **Interpolacja numerów domów** (O3): liniowo między dwoma znanymi numerami ulicy, oznaczona jako przybliżona (O4).
