@@ -11,7 +11,7 @@ Reguły wymuszane tutaj (nie w modelu):
 
 Każda funkcja przyjmuje opcjonalne `c` (otwarte połączenie), żeby dało się je składać w jedną transakcję.
 """
-import contextlib, functools, json, math, pathlib
+import contextlib, functools, json, math, pathlib, re
 import yaml
 from datetime import datetime, timedelta, timezone
 from . import db
@@ -383,20 +383,32 @@ def cancel_incident(incident_id, reason, actor, c=None):
         audit(c, actor, "cancel_incident", {"id": incident_id}, None, reason)
 
 
-def close_incident(incident_id, actor, approved_by=None, c=None):
-    """Zgłoszenie obsługiwane przez służby (jednostki lub scenariusz 2/4) zamyka tylko człowiek (approved_by)."""
+def close_incident(incident_id, actor, approved_by=None, by_volunteer_sms=False, c=None):
+    """Zamknięcie zawsze wymaga zgody człowieka (approved_by). Jedyny wyjątek: by_volunteer_sms=True, czyli KONIEC od
+    ostatniego wolontariusza w scenariuszu 1 lub 3 (zgłoszenie tylko dla wolontariuszy). Jeśli do takiego zgłoszenia
+    przypisano jednostki służb, SMS nie zamyka go i nie rzuca błędu: zostaje sugestia dla operatora.
+    Zwraca True, gdy zgłoszenie zostało zamknięte."""
     with _use(c) as c:
         inc = _raw_incident(c, incident_id)
         if inc["status"] in TERMINAL_INCIDENT:
             raise RuleViolation(f"zgłoszenie już {inc['status']}")
-        has_units = c.execute("SELECT COUNT(*) FROM units WHERE incident_id=?", (incident_id,)).fetchone()[0] > 0
-        if (has_units or inc["units_approved"] or _scenario(inc) in (2, 4)) and not approved_by:
-            raise ApprovalRequired("zamknięcie zgłoszenia obsługiwanego przez służby wymaga zgody operatora")
+        if not approved_by:
+            if not (by_volunteer_sms and _scenario(inc) in VOLUNTEER_ONLY_SCENARIOS):
+                raise ApprovalRequired("zamknięcie zgłoszenia wymaga zgody operatora")
+            has_units = c.execute("SELECT COUNT(*) FROM units WHERE incident_id=?", (incident_id,)).fetchone()[0] > 0
+            if has_units or inc["units_approved"]:
+                _add_suggestion(c, incident_id, "status", "zakonczone",
+                                "Wolontariusze zakończyli zadanie, ale do zgłoszenia przypisano jednostki służb; "
+                                "zamknięcie decyduje operator")
+                audit(c, actor, "close_incident", {"id": incident_id}, {"closed": False, "reason": "jednostki służb"})
+                return False
         c.execute("UPDATE incidents SET status='zakonczone', closed_at=? WHERE id=?", (_now(), incident_id))
         _abort_assignments(c, incident_id, "Zgłoszenie zamknięte. Dziękujemy za pomoc!")
         _release_units(c, incident_id)
         _bump(c, incident_id)
-        audit(c, actor, "close_incident", {"id": incident_id, "approved_by": approved_by})
+        audit(c, actor, "close_incident", {"id": incident_id, "approved_by": approved_by, "by_volunteer_sms": by_volunteer_sms},
+              {"closed": True})
+        return True
 
 
 def _release_units(c, incident_id):
@@ -744,8 +756,15 @@ def _reply(c, v, body, incident_id=None, assignment_id=None):
     log_sms("out", "wolontariusz", v["phone"], body, v["id"], incident_id, assignment_id, c=c)
 
 
+# pierwsze słowo SMS-a, z pominięciem interpunkcji i spacji z przodu
+_CMD_RE = re.compile(r"^\W*([A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż]+)")
+
+
 def _volunteer_sms(c, phone, text):
-    cmd = text.upper().split()[0] if text else ""
+    # Ograniczenie PoC: pole `kanal` w SMS-ie jest deklaracją nadawcy i nie jest sprawdzane względem numeru
+    # (numer wolontariusza może wysłać SMS jako 'obywatel'). W produkcji kanał wynika z numeru docelowego bramki.
+    m = _CMD_RE.match(text or "")
+    cmd = m.group(1).upper() if m else ""             # "Tak, jadę", "tak." i "TAK!" to wszystko TAK
     v = _row(c, "SELECT * FROM volunteers WHERE phone=?", (phone,))
     log_sms("in", "wolontariusz", phone, text, v["id"] if v else None, c=c)
     if cmd == "START":
@@ -766,6 +785,7 @@ def _volunteer_sms(c, phone, text):
         audit(c, f"volunteer:{v['id']}", "sms_STOP", {})
         return {"changed": True, "volunteer_status": "nieaktywny"}
     if cmd not in ("TAK", "NIE", "KONIEC", "PROBLEM"):
+        _reply(c, v, "Nie rozumiem. Odpisz TAK, NIE, KONIEC, PROBLEM lub STOP.")
         return {"changed": False}
     want = ("powiadomiony",) if cmd in ("TAK", "NIE") else ("zgoda", "w_toku")
     a = _row(c, f"SELECT * FROM assignments WHERE volunteer_id=? AND status IN {_in(want)} ORDER BY id DESC LIMIT 1",
@@ -798,8 +818,8 @@ def _volunteer_sms(c, phone, text):
         left = c.execute("SELECT COUNT(*) FROM assignments WHERE incident_id=? AND status IN ('proponowany','powiadomiony','zgoda','w_toku')",
                          (iid,)).fetchone()[0]
         if _scenario(inc) in VOLUNTEER_ONLY_SCENARIOS and not left:
-            close_incident(iid, who, approved_by=None, c=c)       # tylko wolontariusze: zamyka KONIEC
-            res["incident_closed"] = True
+            if close_incident(iid, who, by_volunteer_sms=True, c=c):      # tylko wolontariusze: zamyka KONIEC
+                res["incident_closed"] = True
         elif _scenario(inc) == 2:
             _add_suggestion(c, iid, "status", "zakonczone",
                             "Wolontariusz zakończył zadanie; zamknięcie zgłoszenia ze służbami decyduje operator")

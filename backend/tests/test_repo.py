@@ -173,7 +173,9 @@ def test_close_with_services_needs_human(empty_db):
     assert repo.get_incident(iid)["status"] == "zakonczone"
     assert repo.list_units()[0]["status"] == "powrot" and repo.list_units()[0]["incident_id"] is None
     only_vol = _inc()
-    repo.close_incident(only_vol, "agent")                                    # bez służb: bez zgody
+    with pytest.raises(repo.ApprovalRequired):
+        repo.close_incident(only_vol, "agent")                                # zamknięcie zawsze ze zgodą człowieka
+    assert repo.close_incident(only_vol, "agent", approved_by="operator:ala") is True
 
 
 # ---- wolontariusze
@@ -366,3 +368,66 @@ def test_task_sms_title_falls_back_short_summary_kind_name(empty_db):
     assert "Zadanie: Senior zasłabł." in _sms_for("medyczne", summary="Senior zasłabł.")
     assert "Zadanie: pomoc medyczna." in _sms_for("medyczne")
     assert "Zadanie: pomoc." in _sms_for(None)
+
+
+# ---- komendy SMS odporne na interpunkcję
+@pytest.mark.parametrize("text", ["Tak, jadę", "tak.", "TAK!", "  ...tak", "Tak - już jadę"])
+def test_sms_command_ignores_punctuation(empty_db, text):
+    iid = _inc(); v = _vol(1); repo.fill_incident(iid)
+    phone = repo.get_volunteer(v)["phone"]
+    assert repo.handle_sms(phone, text, "wolontariusz")["state"] == "zgoda"
+    assert repo.list_assignments(incident_id=iid)[0]["status"] == "zgoda"
+
+
+def test_unintelligible_sms_gets_one_help_reply(empty_db):
+    iid = _inc(); v = _vol(1); repo.fill_incident(iid)
+    phone = repo.get_volunteer(v)["phone"]
+    before = [m for m in repo.list_sms(phone=phone) if m["direction"] == "out"]
+    assert repo.handle_sms(phone, "co?", "wolontariusz")["changed"] is False
+    out = [m for m in repo.list_sms(phone=phone) if m["direction"] == "out"]
+    assert len(out) == len(before) + 1 and out[0]["body"].startswith("Nie rozumiem. Odpisz TAK, NIE, KONIEC, PROBLEM lub STOP")
+    assert repo.list_assignments(incident_id=iid)[0]["status"] == "powiadomiony"        # nic się nie zmieniło
+
+
+def test_empty_or_symbol_only_sms_from_volunteer_gets_help(empty_db):
+    v = _vol(1); phone = repo.get_volunteer(v)["phone"]
+    for text in ("", "???", "123"):
+        assert repo.handle_sms(phone, text, "wolontariusz")["changed"] is False
+    assert len([m for m in repo.list_sms(phone=phone) if m["direction"] == "out"]) == 3
+
+
+def test_unknown_number_still_gets_no_reply(empty_db):
+    assert repo.handle_sms("+48999", "co?", "wolontariusz") == {"changed": False}
+    assert [m for m in repo.list_sms(phone="+48999") if m["direction"] == "out"] == []
+
+
+# ---- zamknięcie zgłoszenia zawsze ze zgodą człowieka
+def test_close_always_needs_human_approval(empty_db):
+    no_scenario = repo.create_incident()
+    with pytest.raises(repo.ApprovalRequired):
+        repo.close_incident(no_scenario, "agent")
+    assert repo.close_incident(no_scenario, "agent", approved_by="operator:ala") is True
+
+
+def test_volunteer_sms_exception_is_only_for_scenarios_1_and_3(empty_db):
+    s4 = _inc(res=dict(priority="P2", scenario=4))
+    with pytest.raises(repo.ApprovalRequired):
+        repo.close_incident(s4, "volunteer:1", by_volunteer_sms=True)
+    s3 = _inc(res=dict(priority="P3", scenario=3, volunteers_needed=5))
+    assert repo.close_incident(s3, "volunteer:1", by_volunteer_sms=True) is True
+
+
+def test_koniec_with_attached_unit_does_not_close_and_does_not_roll_back_sms(empty_db):
+    iid = _inc(); v = _vol(1); u = _unit()
+    repo.fill_incident(iid)
+    phone = repo.get_volunteer(v)["phone"]
+    repo.handle_sms(phone, "TAK", "wolontariusz")
+    repo.dispatch_units(iid, [u], "operator:ala", "operator:ala")                # operator dopisał jednostkę
+    res = repo.handle_sms(phone, "KONIEC", "wolontariusz")
+    assert res["state"] == "zakonczony" and "incident_closed" not in res
+    inc = repo.get_incident(iid)
+    assert inc["status"] != "zakonczone" and any(s["field"] == "status" for s in inc["suggestions"])
+    assert inc["assignments"][0]["status"] == "zakonczony"                       # SMS nie został cofnięty
+    assert repo.list_sms(phone=phone)[0]["body"] == "Dziękujemy! Zadanie zamknięte."
+    repo.close_incident(iid, "operator:ala", approved_by="operator:ala")         # operator zamyka sam
+    assert repo.get_incident(iid)["status"] == "zakonczone"
