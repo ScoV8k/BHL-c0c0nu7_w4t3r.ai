@@ -64,10 +64,10 @@ scenariusze:
   tylko_wolontariusze:         # 1
     rodzaje: [daily_help, aftermath_of_natural_disaster]
     wymaga: {life_danger: false, safe_for_volunteers: true, hands_demand: low}
-    wolontariusze: 2
+    wolontariusze: [1, 2]      # [min, max]: min, a przy 2-5 poszkodowanych min+1, przy 6+ max
   most_do_sluzb:               # 2: warunki luki liczy kod (ETA, okno), tu tylko etykiety
     wymaga: {critical_time: true, safe_for_volunteers: true}
-    wolontariusze: 2
+    wolontariusze: [1, 2]
   wielu_wolontariuszy:         # 3
     rodzaje: [missing_person, aftermath_of_natural_disaster]
     wymaga: {hands_demand: high, safe_for_volunteers: true}
@@ -84,6 +84,17 @@ okna_krytyczne_min:
 predkosci_kmh:
   sluzby: 40
   wolontariusz: 25
+eta_symulacja:
+  # której jednostki służb czas dojazdu jest liczony (po rodzaju zdarzenia); brak wpisu = karetka
+  typ_jednostki_wg_rodzaju:
+    medical: karetka
+    accident: karetka
+    daily_help: karetka
+    other: karetka
+    fire: straz
+    aftermath_of_natural_disaster: straz
+    missing_person: policja
+  domyslna_zajetosc_min: 30    # jednostka zajęta, ale bez free_at: tyle minut do zwolnienia (symulacja)
 mnozniki_eta:            # gdy etykieta pasuje, ETA jest mnożone
   - {id: access_blocked, jesli: {access_blocked: true}, mnoznik: 1.5}
 

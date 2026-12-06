@@ -24,7 +24,7 @@ def test_config_loads_and_validates():
 def test_scene_a_cleanup_after_flood_volunteers_only():
     r = rules.evaluate(L(event_type="aftermath_of_natural_disaster", life_danger=False, critical_time=False,
                          safe_for_volunteers=True, hands_demand="low", injured_people="1"))
-    assert (r["scenario"], r["units_needed"], r["volunteers_needed"]) == (1, 0, 2)
+    assert (r["scenario"], r["units_needed"], r["volunteers_needed"]) == (1, 0, 1)
     assert r["priority"] in ("P3", "P4") and "cleanup" in r["skills_required"]
 
 
@@ -144,7 +144,7 @@ RECORDINGS = [
         address_uncertain=True), "P2", 4, {"straz": 1}, 0),
     ("R6 nieprzytomny, nie oddycha", dict(event_type="medical", life_danger=True, critical_time=True,
         injured_people="1", safe_for_volunteers=True, critical_condition="cardiac_arrest"),
-        "P1", 2, {"karetka": 1}, 2),
+        "P1", 2, {"karetka": 1}, 1),
     ("R7 senior pyta o ewakuację", dict(event_type="other", life_danger=False, injured_people="0",
         safe_for_volunteers=True, vulnerable_people="senior"), "P4", 4, {}, 0),
     ("R8 worki z piaskiem", dict(event_type="aftermath_of_natural_disaster", life_danger=False, injured_people="0",
@@ -322,3 +322,16 @@ def test_old_polish_vocabulary_is_rejected_by_engine():
     for bad in ({"rodzaj_zdarzenia": "medyczne"}, {"event_type": "medyczne"}, {"life_danger": "tak"}, {"hands_demand": "dużo"}):
         with pytest.raises(rules.ConfigError):
             rules.evaluate(bad)
+
+
+@pytest.mark.parametrize("injured,expected", [("0", 1), ("1", 1), ("2-5", 2), ("6+", 2)])
+def test_volunteers_count_scales_with_injured_people_within_doc_range(injured, expected):
+    labels = L(**{**BASE, "event_type": "daily_help", "life_danger": False, "safe_for_volunteers": True, "injured_people": injured})
+    r = rules.evaluate(labels)
+    assert r["scenario"] == 1 and r["volunteers_needed"] == expected                  # dokumentacja: scenariusz 1 = 1-2 osoby
+
+
+def test_many_volunteers_scenario_scales_up_for_six_plus():
+    labels = L(**{**BASE, "event_type": "missing_person", "life_danger": False, "safe_for_volunteers": True,
+                  "hands_demand": "high", "injured_people": "6+"})
+    assert rules.evaluate(labels)["volunteers_needed"] == 20

@@ -74,3 +74,13 @@
   `trapped`, `escalating`, `vulnerable_people` (`none`, `child`, `senior`, `disability_or_illness`), `extra_hazard`
   (`none`, `electricity`, `gas`, `chemicals`, `structural`), `access_blocked`, `address_uncertain`, `equipment_needed`
   (`none`, `pump`, `boat`, `car`, `stretcher`). Klucze strukturalne YAML silnika (`punkty`, `progi`, `jesli`...) zostały po polsku.
+
+## Orkiestracja (branch orchestration)
+- Backend sam liczy reguły, gdy dostaje etykiety bez `result` (`repo.evaluate_with_rules`). Jedno miejsce prawdy, klient niczego nie liczy.
+- Geokoder offline na słowniku demo (`backend/config/geocode.yaml`, współrzędne PRZYBLIŻONE). Nieznany adres = brak pozycji, powiedziane wprost
+  w uzasadnieniu. Pozycji ustawionej przez operatora geokoder nie rusza.
+- ETA to symulacja: czas do zwolnienia jednostki (`free_at`, a bez niego `domyslna_zajetosc_min`) + odległość / stała prędkość.
+- Liczba wolontariuszy w scenariuszach 1 i 2 to [1, 2] z dokumentacji: 1, a przy 2-5 poszkodowanych 2 (6+: max). Wcześniej silnik zawsze brał 2.
+- "Zwiększ obciążenie": `POST /simulation/load` zajmuje wolne jednostki typu na zadany czas; `reset` zwalnia tylko takie sztucznie zajęte.
+- Nie wdrożone: F4 (agent ACP na `origin/main-agent`, potok AI na `origin/feature/llm-cleaner`: oba oparte na starym `main`, wymagają osobnego
+  przeglądu i merge'a) oraz F5 (dashboard podpięty do API: osoba D).

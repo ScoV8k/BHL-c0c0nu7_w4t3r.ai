@@ -1,0 +1,42 @@
+# Słownik adresów demo (Warszawa) dla geokodera offline: adres z transkrypcji -> pozycja.
+# UWAGA: współrzędne są PRZYBLIŻONE i służą tylko do symulacji ETA, dobór wolontariuszy i punktu na mapie
+# (dane syntetyczne, nie wzorzec do nawigacji). Prawdziwy geokoder (np. Nominatim z OSM offline) = następny krok.
+#
+# Dopasowanie (kolejność): 1) "ulica numer" dokładnie, 2) sama ulica (środek ulicy, precyzja "street"),
+# 3) miejsce (park, plac). Wielkość liter, polskie znaki, "ul."/"al." i część po przecinku są ignorowane.
+
+addresses:                       # "ulica numer": [lat, lon]
+  "solec 18": [52.2347, 21.0338]
+  "wal miedzeszynski 45": [52.2365, 21.0930]
+  "wal miedzeszynski 47": [52.2366, 21.0934]
+  "targowa 27": [52.2528, 21.0383]
+  "grochowska 114": [52.2392, 21.0764]
+  "dluga 12": [52.2494, 21.0055]
+  "dluga 14": [52.2495, 21.0057]
+  "nowy swiat 12": [52.2336, 21.0206]
+  "radzyminska 210": [52.2915, 21.0577]
+  "pulawska 100": [52.2000, 21.0208]
+  "marszalkowska 100": [52.2253, 21.0165]
+  "okopowa 3": [52.2386, 20.9907]
+  "zlota 44": [52.2321, 21.0020]
+  "swietokrzyska 20": [52.2358, 21.0105]
+  "plac bankowy 1": [52.2455, 21.0000]
+
+streets:                         # środek ulicy, gdy numeru nie ma w słowniku
+  solec: [52.2350, 21.0335]
+  wal miedzeszynski: [52.2365, 21.0932]
+  targowa: [52.2530, 21.0380]
+  grochowska: [52.2400, 21.0770]
+  dluga: [52.2490, 21.0050]
+  nowy swiat: [52.2330, 21.0210]
+  radzyminska: [52.2900, 21.0570]
+  pulawska: [52.2010, 21.0210]
+  marszalkowska: [52.2250, 21.0160]
+  okopowa: [52.2390, 20.9910]
+  zlota: [52.2320, 21.0020]
+  swietokrzyska: [52.2360, 21.0100]
+
+places:                          # nazwy miejsc bez numeru
+  park skaryszewski: [52.2440, 21.0560]
+  plac zbawiciela: [52.2203, 21.0208]
+  wisłostrada: [52.2455, 21.0275]
