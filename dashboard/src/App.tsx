@@ -1,4 +1,5 @@
 import * as React from "react"
+import { SearchIcon, UserPlusIcon } from "lucide-react"
 
 import { DemoControls } from "@/components/demo-controls"
 import { IconRail, type View } from "@/components/icon-rail"
@@ -6,8 +7,16 @@ import type { IncidentPatch } from "@/components/incident-details"
 import { IncidentFiltersBar } from "@/components/incident-filters-bar"
 import { IncidentMap } from "@/components/incident-map"
 import { IncidentPanel } from "@/components/incident-panel"
+import { MapLegend } from "@/components/map-legend"
 import { IncidentTable } from "@/components/incident-table"
 import { ThemeProvider } from "@/components/theme-provider"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { VolunteerPanel } from "@/components/volunteer-panel"
+import { VolunteerTable } from "@/components/volunteer-table"
+import { VOLUNTEERS } from "@/data/volunteers"
+import { tasksByVolunteer } from "@/lib/volunteer-tasks"
+import { useRegistrationSimulator } from "@/sim/use-registration-simulator"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { INCIDENTS, UNITS } from "@/data/incidents"
 import { applyFilters, DEFAULT_FILTERS, type IncidentFilters } from "@/lib/incident-filters"
@@ -16,6 +25,7 @@ import { useCallSimulator } from "@/sim/use-call-simulator"
 const TITLE: Record<View, string> = {
   zgloszenia: "Zgłoszenia",
   mapa: "Mapa zgłoszeń",
+  wolontariusze: "Wolontariusze",
 }
 
 export default function App() {
@@ -56,7 +66,26 @@ export default function App() {
     [],
   )
   const selected = incidents.find((i) => i.id === selectedId) ?? null
-  const showPanel = selected != null
+
+  // Wolontariusze: dane przykładowe + rejestracje z symulatora SMS (docelowo: /ws).
+  const [selectedVolunteerId, setSelectedVolunteerId] = React.useState<number | null>(null)
+  const reg = useRegistrationSimulator({
+    firstId: VOLUNTEERS.length + 1,
+    onStart: setSelectedVolunteerId,
+  })
+  const volunteers = React.useMemo(() => [...reg.registered, ...VOLUNTEERS], [reg.registered])
+  const tasks = React.useMemo(() => tasksByVolunteer(incidents), [incidents])
+  const [volunteerQuery, setVolunteerQuery] = React.useState("")
+  const visibleVolunteers = React.useMemo(() => {
+    const q = volunteerQuery.trim().toLocaleLowerCase("pl")
+    if (!q) return volunteers
+    return volunteers.filter((v) =>
+      [v.name, v.district ?? "", v.skills.join(" ")].join(" ").toLocaleLowerCase("pl").includes(q),
+    )
+  }, [volunteers, volunteerQuery])
+  const selectedVolunteer = volunteers.find((v) => v.id === selectedVolunteerId) ?? null
+
+  const showPanel = view === "wolontariusze" ? selectedVolunteer != null : selected != null
 
   return (
     <ThemeProvider>
@@ -67,19 +96,55 @@ export default function App() {
             <main className="flex min-w-0 flex-1 flex-col gap-4 px-6 pt-5 pb-5">
               <div className="flex items-center justify-between gap-4">
                 <h1 className="text-2xl font-semibold">{TITLE[view]}</h1>
-                <DemoControls
-                  scenes={sim.scenes}
-                  onCall={sim.start}
-                  overloaded={overloaded}
-                  onToggleLoad={() => setOverloaded((v) => !v)}
-                />
+                {view === "wolontariusze" ? (
+                  <Button size="sm" onClick={reg.start}>
+                    <UserPlusIcon /> Symuluj rejestrację
+                  </Button>
+                ) : (
+                  <DemoControls
+                    scenes={sim.scenes}
+                    onCall={sim.start}
+                    overloaded={overloaded}
+                    onToggleLoad={() => setOverloaded((v) => !v)}
+                  />
+                )}
               </div>
-              <IncidentFiltersBar
-                filters={filters}
-                onChange={setFilters}
-                shown={visible.length}
-                total={incidents.length}
-              />
+              {view === "wolontariusze" ? (
+                <div className="flex items-center gap-2">
+                  <div className="relative w-64">
+                    <SearchIcon
+                      className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                    <Input
+                      value={volunteerQuery}
+                      onChange={(e) => setVolunteerQuery(e.target.value)}
+                      placeholder="Szukaj: imię, rejon, umiejętność"
+                      aria-label="Szukaj wolontariuszy"
+                      className="h-8 pl-8"
+                    />
+                  </div>
+                  <span className="ml-auto text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+                    {visibleVolunteers.length} z {volunteers.length} wolontariuszy
+                  </span>
+                </div>
+              ) : (
+                <IncidentFiltersBar
+                  filters={filters}
+                  onChange={setFilters}
+                  shown={visible.length}
+                  total={incidents.length}
+                />
+              )}
+              {view === "wolontariusze" && (
+                <VolunteerTable
+                  volunteers={visibleVolunteers}
+                  tasks={tasks}
+                  selectedId={selectedVolunteerId}
+                  onSelect={setSelectedVolunteerId}
+                  compact={showPanel}
+                />
+              )}
               {view === "zgloszenia" && (
                 <IncidentTable
                   incidents={visible}
@@ -95,13 +160,26 @@ export default function App() {
                   <IncidentMap
                     incidents={visible}
                     units={units}
+                    volunteers={volunteers}
+                    busyVolunteers={new Set(tasks.keys())}
                     selectedId={selectedId}
                     onSelect={setSelectedId}
                   />
+                  <MapLegend />
                 </div>
               )}
             </main>
-            {showPanel && (
+            {showPanel && view === "wolontariusze" && selectedVolunteer && (
+              <aside className="w-[440px] shrink-0 border-l">
+                <VolunteerPanel
+                  key={selectedVolunteer.id}
+                  v={selectedVolunteer}
+                  task={tasks.get(selectedVolunteer.name)}
+                  onClose={() => setSelectedVolunteerId(null)}
+                />
+              </aside>
+            )}
+            {showPanel && view !== "wolontariusze" && selected && (
               <aside className="w-[440px] shrink-0 border-l">
                 <IncidentPanel
                   key={selected.id} // nowy panel dla innego zgłoszenia: bez fałszywych podświetleń zmian

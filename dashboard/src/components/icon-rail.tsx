@@ -13,15 +13,15 @@ import { SettingsDialog } from "@/components/settings-dialog"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 
-export type View = "zgloszenia" | "mapa"
+export type View = "zgloszenia" | "mapa" | "wolontariusze"
 
 const VIEWS: { view: View; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { view: "zgloszenia", label: "Zgłoszenia", icon: TableIcon },
   { view: "mapa", label: "Mapa", icon: MapIcon },
+  { view: "wolontariusze", label: "Wolontariusze", icon: UsersIcon },
 ]
 // Miejsce na kolejne widoki (jeszcze nie działają).
 const LATER = [
-  { label: "Wolontariusze (wkrótce)", icon: UsersIcon },
   { label: "Zasoby i jednostki (wkrótce)", icon: BoxesIcon },
   { label: "SMS (wkrótce)", icon: MessageSquareIcon },
 ]

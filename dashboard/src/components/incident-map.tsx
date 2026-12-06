@@ -11,6 +11,7 @@ import {
   type Incident,
   type Unit,
 } from "@/data/incidents"
+import { VOLUNTEER_STATUS_LABEL, type Volunteer } from "@/data/volunteers"
 
 const WARSAW: [number, number] = [52.2397, 21.0122]
 // Zasięg wyciętego pliku mapy (ten sam bbox co w skrypcie map:extract).
@@ -40,6 +41,27 @@ function unitIcon(unit: Unit) {
   })
 }
 
+// Wolontariusz: kółko z "W" (zgłoszenia to pinezki, jednostki to kwadraty).
+function volunteerIcon(busy: boolean, pending: boolean) {
+  return L.divIcon({
+    className: "",
+    iconSize: [22, 22],
+    iconAnchor: [11, 11],
+    html: `<div class="volunteer-pin${busy ? " volunteer-pin--busy" : ""}${pending ? " volunteer-pin--pending" : ""}">W</div>`,
+  })
+}
+
+// Gdy kontener zmienia szerokość (np. zamknięcie panelu), Leaflet musi przeliczyć rozmiar, inaczej zostaje szary pas.
+function ResizeWatcher() {
+  const map = useMap()
+  React.useEffect(() => {
+    const ro = new ResizeObserver(() => map.invalidateSize())
+    ro.observe(map.getContainer())
+    return () => ro.disconnect()
+  }, [map])
+  return null
+}
+
 // Przesuwa mapę do wybranego zgłoszenia (np. po kliknięciu karty na liście).
 function FocusSelected({ incident }: { incident: Incident | null }) {
   const map = useMap()
@@ -53,11 +75,15 @@ function FocusSelected({ incident }: { incident: Incident | null }) {
 export function IncidentMap({
   incidents,
   units,
+  volunteers = [],
+  busyVolunteers,
   selectedId,
   onSelect,
 }: {
   incidents: Incident[]
   units: Unit[]
+  volunteers?: Volunteer[]
+  busyVolunteers?: Set<string> // imiona z aktywnym zadaniem
   selectedId: number | null
   onSelect: (id: number) => void
 }) {
@@ -69,6 +95,7 @@ export function IncidentMap({
       <OfflineBaseLayer flavor={resolvedTheme} />
       <ZoomControl position="bottomright" />
       <FocusSelected incident={selected} />
+      <ResizeWatcher />
       {units.map((unit) => (
         <Marker
           key={unit.id}
@@ -78,6 +105,20 @@ export function IncidentMap({
           keyboard={false}
         />
       ))}
+      {volunteers
+        .filter((v) => v.lat != null && v.lon != null && (v.status === "aktywny" || v.status === "oczekuje"))
+        .map((v) => {
+          const busy = busyVolunteers?.has(v.name) ?? false
+          return (
+            <Marker
+              key={`v${v.id}`}
+              position={[v.lat!, v.lon!]}
+              icon={volunteerIcon(busy, v.status === "oczekuje")}
+              title={`Wolontariusz ${v.name}: ${busy ? "ma zadanie" : VOLUNTEER_STATUS_LABEL[v.status]} · ${v.skills.join(", ")}`}
+              keyboard={false}
+            />
+          )
+        })}
       {incidents.filter((i) => i.located !== false).map((incident) => {
         const isSelected = incident.id === selectedId
         return (
