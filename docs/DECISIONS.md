@@ -37,3 +37,20 @@
 - Pętla wygaszania braku odpowiedzi w tle: `BHL_EXPIRE_LOOP` (domyślnie włączona; `0` wyłącza), `BHL_EXPIRE_INTERVAL` (domyślnie 30 s).
 - `close_incident` zawsze wymaga zgody człowieka; wyjątek tylko `by_volunteer_sms=True` (KONIEC, scenariusze 1 i 3).
 - `EXTRA_CANDIDATES = 0` zostaje (decyzja zespołu, commit 686a4b5).
+
+## Nazewnictwo etykiet: angielski (review-fixes)
+- Osie, rodzaje zdarzeń i umiejętności mają angielskie klucze, takie jak w `basal/classify.py`: `event_type`
+  (`medical`, `accident`, `fire`, `missing_person`, `aftermath_of_natural_disaster`, `daily_help`, `other`), `life_danger`,
+  `critical_time`, `injured_people` (`"0"`, `"1"`, `"2-5"`, `"6+"`), `safe_for_volunteers`, `hands_demand` (`low`, `high`).
+  Tak/nie to `true`/`false`. Umiejętności: `first_aid`, `car`, `search`, `cleanup`, `care`, `carrying`, `transport`.
+- Polski zostaje wyłącznie w danych: transkrypcje, streszczenia, adresy, treść SMS-ów, nazwy rodzajów w `kind_names`.
+- Backend waliduje wartości etykiet (`repo.LABEL_VALUES`), a test `test_classifier_contract.py` porównuje słownictwo backendu
+  ze słownikiem klasyfikatora, więc rozjazd nazw (znalezisko I1) kończy się czerwonym testem, nie cichym 422 na demo.
+- Poza zakresem (nadal polskie identyfikatory): statusy zgłoszeń/przydziałów/jednostek (`nowe`, `zgoda`, `wolna`),
+  typy jednostek (`karetka`, `straz`), komendy SMS (TAK/NIE/KONIEC), nazwy kolumn bazy i klucze YAML silnika reguł.
+
+## Otwarte decyzje (do uzgodnienia z osobą B)
+- R3: przy włączonych tokenach agent nigdy nie przeprowadzi zatwierdzonego `dispatch`/`close`, bo zgodę honoruje tylko token
+  operatora. Opcje: (a) handler zgody ACP (`session/request_permission`) trzyma token operatora i wysyła akcję z nim,
+  (b) osobny endpoint `/approvals` (operator zatwierdza, agent wykonuje). Nie wdrożone do czasu decyzji.
+- Tokeny są współdzielone (jeden na rolę), bez wygasania. Wystarczy na demo w zamkniętej sieci.
