@@ -160,7 +160,7 @@ export function volunteer(v: Row, sms: Row[], done: number): Volunteer {
       .filter((s) => s.phone === v.phone)
       .sort((a, b) => a.id - b.id)
       .map((s): Sms => ({ from: s.direction === "in" ? "wolontariusz" : "system", text: s.body, at: hhmmss(s.created_at) })),
-    regStep: null, // przebieg rejestracji prowadzi backend (handle_sms)
+    regStep: typeof p.reg_step === "number" ? p.reg_step : null, // krok rejestracji prowadzonej przez backend
   }
 }
 

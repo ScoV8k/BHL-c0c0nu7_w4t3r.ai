@@ -14,7 +14,7 @@ Każda funkcja przyjmuje opcjonalne `c` (otwarte połączenie), żeby dało się
 import contextlib, functools, json, math, pathlib, re
 import yaml
 from datetime import datetime, timedelta, timezone
-from . import db, geocode, rules
+from . import db, geocode, registration as reg, rules
 
 KINDS = ["medical", "accident", "fire", "missing_person", "aftermath_of_natural_disaster", "daily_help", "other"]
 PRIORITIES = ["P1", "P2", "P3", "P4"]
@@ -992,6 +992,60 @@ def _reply(c, v, body, incident_id=None, assignment_id=None):
 _CMD_RE = re.compile(r"^\W*([A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż]+)")
 
 
+def _set_reg_step(c, v, step):
+    prof = _j(v["profile"], {})
+    if step is None:
+        prof.pop("reg_step", None)
+    else:
+        prof["reg_step"] = step
+    c.execute("UPDATE volunteers SET profile=? WHERE id=?", (_dump(prof), v["id"]))
+
+
+def _registration_sms(c, v, text, cmd):
+    """Krok rejestracji (registration.py): zgoda -> pytania zamknięte (profil regułami) -> pytanie otwarte -> aktywacja.
+    Krok w profile.reg_step; profil bez kroku (np. sprzed tej zmiany) zaczyna od zgody."""
+    prof = _j(v["profile"], {})
+    step = prof.get("reg_step", 0)
+    who = f"volunteer:{v['id']}"
+    if step == 0:
+        if cmd == "TAK":
+            record_consent(v["id"], who, c=c)
+            _set_reg_step(c, v, 1)
+            _reply(c, v, f"Dziękujemy. {len(reg.QUESTIONS)} krótkich pytań. {reg.question(1)}")
+            return {"changed": True, "registration_step": 1}
+        if cmd == "NIE":
+            c.execute("UPDATE volunteers SET status='nieaktywny' WHERE id=?", (v["id"],))
+            _set_reg_step(c, v, None)
+            _reply(c, v, reg.CONSENT_NO)
+            return {"changed": True, "volunteer_status": "nieaktywny"}
+        _reply(c, v, reg.CONSENT)
+        return {"changed": False, "registration_step": 0}
+    if step <= len(reg.QUESTIONS):
+        letters = reg.parse_letters(step, text)
+        if not letters:
+            _reply(c, v, f"Odpowiedz literą. {reg.question(step)}")
+            return {"changed": False, "registration_step": step}
+        change = reg.apply_answer(step, letters)
+        fields = {"profile": {**prof, **change["profile"], "reg_step": step + 1}}
+        if change["skills"]:
+            fields["labels"] = sorted(set(_j(v["labels"], []) + change["skills"]))
+        if "max_distance_km" in change:
+            fields["max_distance_km"] = change["max_distance_km"]
+        update_volunteer_profile(v["id"], who, c=c, **fields)
+        _reply(c, v, reg.question(step + 1))
+        return {"changed": True, "registration_step": step + 1}
+    place = reg.find_district(text)
+    if not place:
+        _reply(c, v, reg.OPEN_RETRY)
+        return {"changed": False, "registration_step": step}
+    prof = {k: x for k, x in prof.items() if k != "reg_step"}
+    update_volunteer_profile(v["id"], who, c=c, profile={**prof, "uwagi": (text or "").strip(), "rejon": place["name"]},
+                             lat=place["lat"], lon=place["lon"])
+    activate_volunteer(v["id"], who, c=c)
+    _reply(c, v, reg.DONE)
+    return {"changed": True, "volunteer_status": "aktywny"}
+
+
 def _volunteer_sms(c, phone, text):
     # Ograniczenie PoC: pole `kanal` w SMS-ie jest deklaracją nadawcy i nie jest sprawdzane względem numeru
     # (numer wolontariusza może wysłać SMS jako 'obywatel'). W produkcji kanał wynika z numeru docelowego bramki.
@@ -1002,7 +1056,11 @@ def _volunteer_sms(c, phone, text):
     if cmd == "START":
         vid = register_volunteer(phone, actor="sms", c=c)
         v = _row(c, "SELECT * FROM volunteers WHERE id=?", (vid,))
-        _reply(c, v, "Dziękujemy! Odpowiedz na krótki quiz i potwierdź zgodę na kontakt i dane, aby aktywować profil.")
+        if v["status"] == "oczekuje":                   # nowy numer albo powrót po STOP: rejestracja od zgody
+            _set_reg_step(c, v, 0)
+            _reply(c, v, reg.CONSENT)
+        else:
+            _reply(c, v, "Jesteś już zarejestrowany. Komendy: TAK, NIE, KONIEC, PROBLEM, STOP.")
         return {"changed": True, "volunteer_id": vid, "volunteer_status": v["status"]}
     if not v:
         return {"changed": False}                   # numer niezarejestrowany: nic się nie zmienia
@@ -1016,6 +1074,8 @@ def _volunteer_sms(c, phone, text):
             fill_incident(t["incident_id"], "system", auto=True, c=c)
         audit(c, f"volunteer:{v['id']}", "sms_STOP", {})
         return {"changed": True, "volunteer_status": "nieaktywny"}
+    if v["status"] == "oczekuje":
+        return _registration_sms(c, v, text, cmd)
     if cmd not in ("TAK", "NIE", "KONIEC", "PROBLEM"):
         _reply(c, v, "Nie rozumiem. Odpisz TAK, NIE, KONIEC, PROBLEM lub STOP.")
         return {"changed": False}
