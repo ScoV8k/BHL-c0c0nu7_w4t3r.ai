@@ -1,3 +1,6 @@
+import * as React from "react"
+import { ChevronDownIcon, MapIcon } from "lucide-react"
+
 // Legenda mapy: kształt mówi, CO to jest (pinezka, kwadrat, kółko), kolor mówi, w jakim jest stanie.
 function Item({ swatch, label }: { swatch: React.ReactNode; label: string }) {
   return (
@@ -12,8 +15,38 @@ const square = (color: string) => <span className="size-3 rounded-[3px]" style={
 const circle = (color: string) => <span className="size-3 rounded-full" style={{ background: color }} />
 
 export function MapLegend() {
+  // Zwinięta zostaje sam przycisk, żeby nie zasłaniała mapy. Stan pamiętany po odświeżeniu.
+  const [open, setOpen] = React.useState(() => localStorage.getItem("map-legend") !== "closed")
+  const toggle = () =>
+    setOpen((o) => {
+      localStorage.setItem("map-legend", o ? "closed" : "open")
+      return !o
+    })
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={toggle}
+        aria-expanded={false}
+        className="absolute bottom-3 left-3 z-[500] inline-flex items-center gap-1.5 rounded-lg border bg-background/90 px-3 py-1.5 text-xs font-medium shadow-sm backdrop-blur hover:bg-muted"
+      >
+        <MapIcon className="size-3.5" aria-hidden="true" /> Legenda
+      </button>
+    )
+  }
+
   return (
-    <div className="pointer-events-auto absolute bottom-3 left-3 z-[500] rounded-lg border bg-background/90 px-3 py-2 text-xs shadow-sm backdrop-blur">
+    <div className="absolute bottom-3 left-3 z-[500] rounded-lg border bg-background/90 px-3 py-2 text-xs shadow-sm backdrop-blur">
+      <button
+        type="button"
+        onClick={toggle}
+        aria-expanded={true}
+        className="-mx-1 mb-1.5 flex w-[calc(100%+0.5rem)] items-center justify-between rounded px-1 font-medium hover:bg-muted"
+      >
+        Legenda
+        <ChevronDownIcon className="size-3.5 text-muted-foreground" aria-hidden="true" />
+      </button>
       <div className="flex gap-5">
         <ul className="flex flex-col gap-1">
           <Item swatch={<span className="rounded border-2 border-red-700 bg-white px-1 text-[9px] font-bold text-red-700">#</span>} label="Zgłoszenie (kolor = priorytet)" />
