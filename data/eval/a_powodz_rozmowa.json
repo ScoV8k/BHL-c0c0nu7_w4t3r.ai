@@ -1,0 +1,13 @@
+{
+  "name": "Scena A: zalana piwnica (rozmowa)",
+  "source": "call",
+  "chunks": [
+    "halo dzień dobry no mam wodę w piwnicy po tej nawałnicy",
+    "gdzie pan jest wał miedzeszyński czterysta jeden",
+    "czy ktoś jest ranny nie nie nikt tylko woda do kolan i rzeczy pływają"
+  ],
+  "expected": {
+    "address": "Wał Miedzeszyński 401",
+    "victims": "0"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "Kolizja trzech aut",
+  "source": "call",
+  "chunks": [
+    "trzy auta się zderzyły przy dworcu centralnym aleje jerozolimskie pięćdziesiąt cztery",
+    "ile osób jest rannych no dwie osoby krwawią a kierowca srebrnego nie może wyjść z auta"
+  ],
+  "expected": {
+    "address": "Jerozolimskie 54",
+    "victims": "2-5"
+  }
+}

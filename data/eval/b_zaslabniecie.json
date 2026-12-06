@@ -1,0 +1,14 @@
+{
+  "name": "Scena B/C: zasłabnięcie",
+  "source": "call",
+  "chunks": [
+    "halo halo sąsiad leży na klatce nie odpowiada",
+    "gdzie pani jest długa dwanaście drugie piętro",
+    "czy oddycha oddycha ale jakoś dziwnie chrapliwie",
+    "ile ma lat chyba sześćdziesiąt mieszka sam Dziękuję za obejrzenie."
+  ],
+  "expected": {
+    "address": "Długa 12",
+    "victims": "1"
+  }
+}

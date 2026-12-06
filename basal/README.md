@@ -1,8 +1,10 @@
 # ai/ - klasyfikacja zgłoszeń modelem basal-omni
 
-Moduł `ai/classify.py` dostaje tekst zgłoszenia 112 (zwykle po polsku) i zwraca sześć etykiet
+Moduł `basal/classify.py` dostaje tekst zgłoszenia 112 (zwykle po polsku) i zwraca sześć etykiet
 z pewnością i prawdopodobieństwami. To krok "basal-omni" z dokumentu architektury
 (`ai/Architektura systemu ... .pdf`): po LLM-ie czyszczącym, przed silnikiem reguł.
+
+Z potokiem (LLM czyszczący) łączy go adapter `ai.basal.BasalOmni`, który tłumaczy osie i wartości na nazwy z backendu (`rodzaj_zdarzenia`, `medyczne`…), zob. [ai/README.md](../ai/README.md#przekazanie-do-basal-omni-basalpy).
 
 Moduł **tylko opisuje** zdarzenie. Priorytet, scenariusz, próg "do sprawdzenia" (pewność < 0,6)
 i dobór wolontariuszy liczy silnik reguł (osoba C), nie ten moduł i nie model.
@@ -13,13 +15,13 @@ i dobór wolontariuszy liczy silnik reguł (osoba C), nie ten moduł i nie model
 HF_HUB_OFFLINE=1 ~/basal-env/bin/basal-serve --model ~/models/basal-omni-1.0-mini-MLX --mode mlx --port 8000
 
 # 2. klasyfikacja (z katalogu projektu)
-~/basal-env/bin/python -m ai.classify "Mężczyzna zasłabł na ulicy Długiej 12, nie reaguje."
+~/basal-env/bin/python -m basal.classify "Mężczyzna zasłabł na ulicy Długiej 12, nie reaguje."
 ```
 Zatrzymanie serwera: `Ctrl+C` albo `pkill -f basal-serve`.
 
 ## Użycie z Pythona
 ```python
-from ai.classify import classify
+from basal.classify import classify
 
 r = classify("Zalało mi piwnicę po ulewie, nikomu nic się nie stało.")
 r["labels"]["event_type"]["value"]           # "aftermath_of_natural_disaster"
