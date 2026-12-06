@@ -125,6 +125,13 @@ export const SCENARIO_LABEL: Record<Scenario, string> = {
   3: "Wielu wolontariuszy",
   4: "Tylko służby",
 }
+// Krótka wersja do wąskiej kolumny tabeli (pełna nazwa w liście rozwijanej i w szczegółach).
+export const SCENARIO_SHORT: Record<Scenario, string> = {
+  1: "Wolontariusze",
+  2: "Most do służb",
+  3: "Wielu wolont.",
+  4: "Służby",
+}
 
 export const STATUS_LABEL: Record<IncidentStatus, string> = {
   nowe: "Nowe",

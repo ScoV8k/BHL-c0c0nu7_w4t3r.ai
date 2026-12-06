@@ -1,4 +1,4 @@
-import { ArrowUpDownIcon, ChevronDownIcon, XIcon } from "lucide-react"
+import { ChevronDownIcon, SearchIcon, XIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -6,144 +6,148 @@ import {
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { PRIORITY_STYLE, STATUS_LABEL } from "@/data/incidents"
+import { Input } from "@/components/ui/input"
+import { KIND_LABEL, PRIORITY_STYLE, SCENARIO_LABEL, STATUS_LABEL } from "@/data/incidents"
 import {
+  ALL_KINDS,
   ALL_PRIORITIES,
+  ALL_SCENARIOS,
   ALL_STATUSES,
   DEFAULT_FILTERS,
   isDefaultFilters,
   type IncidentFilters,
-  type SortOrder,
 } from "@/lib/incident-filters"
-
-const SORT_LABEL: Record<SortOrder, string> = {
-  newest: "Najnowsze",
-  priority: "Najważniejsze",
-}
 
 function toggle<T>(list: T[], value: T, on: boolean) {
   return on ? [...list, value] : list.filter((x) => x !== value)
 }
 
-// Krótki przycisk: nazwa + liczba zaznaczonych opcji. Nic się nie ucina.
-function FilterButton({
+// Lista rozwijana z polami wyboru; na przycisku nazwa + liczba zaznaczonych opcji.
+function MultiFilter<T extends string | number>({
   label,
-  count,
-  icon = <ChevronDownIcon className="text-muted-foreground" />,
+  heading,
+  options,
+  selected,
+  render,
+  onChange,
 }: {
   label: string
-  count?: number
-  icon?: React.ReactNode
+  heading: string
+  options: T[]
+  selected: T[]
+  render: (v: T) => React.ReactNode
+  onChange: (v: T[]) => void
 }) {
   return (
-    <DropdownMenuTrigger asChild>
-      <Button variant="outline" size="sm" className="gap-1 font-normal">
-        {label}
-        {count != null && (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline" size="sm" className="gap-1 font-normal">
+          {label}
           <span className="rounded-full bg-primary px-1.5 text-[10px] font-semibold text-primary-foreground tabular-nums">
-            {count}
+            {selected.length}
           </span>
-        )}
-        {icon}
-      </Button>
-    </DropdownMenuTrigger>
+          <ChevronDownIcon className="text-muted-foreground" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-60">
+        <DropdownMenuLabel>{heading}</DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        {options.map((o) => (
+          <DropdownMenuCheckboxItem
+            key={String(o)}
+            checked={selected.includes(o)}
+            onCheckedChange={(on) => onChange(toggle(selected, o, on === true))}
+            onSelect={(e) => e.preventDefault()} // menu zostaje otwarte przy zaznaczaniu kilku
+          >
+            {render(o)}
+          </DropdownMenuCheckboxItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
 export function IncidentFiltersBar({
   filters,
   onChange,
+  shown,
+  total,
 }: {
   filters: IncidentFilters
   onChange: (f: IncidentFilters) => void
+  shown: number
+  total: number
 }) {
   const set = (patch: Partial<IncidentFilters>) => onChange({ ...filters, ...patch })
 
   return (
-    <div className="flex items-center gap-2">
-        <DropdownMenu>
-          <FilterButton label="Kolejność" icon={<ArrowUpDownIcon className="text-muted-foreground" />} />
-          <DropdownMenuContent align="start" className="w-48">
-            <DropdownMenuLabel>Kolejność</DropdownMenuLabel>
-            <DropdownMenuSeparator />
-            <DropdownMenuRadioGroup
-              value={filters.sort}
-              onValueChange={(v) => set({ sort: v as SortOrder })}
-            >
-              {(Object.keys(SORT_LABEL) as SortOrder[]).map((s) => (
-                <DropdownMenuRadioItem key={s} value={s}>
-                  {SORT_LABEL[s]}
-                </DropdownMenuRadioItem>
-              ))}
-            </DropdownMenuRadioGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
-
-        <DropdownMenu>
-          <FilterButton
-            label="Priorytet"
-            count={filters.priorities.length}
-          />
-          <DropdownMenuContent align="start" className="w-56">
-            <DropdownMenuLabel>Pokaż priorytety</DropdownMenuLabel>
-            <DropdownMenuSeparator />
-            {ALL_PRIORITIES.map((p) => (
-              <DropdownMenuCheckboxItem
-                key={p}
-                checked={filters.priorities.includes(p)}
-                onCheckedChange={(on) => set({ priorities: toggle(filters.priorities, p, on === true) })}
-                onSelect={(e) => e.preventDefault()} // menu zostaje otwarte przy zaznaczaniu kilku
-              >
-                <span
-                  aria-hidden="true"
-                  className="size-2.5 rounded-full"
-                  style={{ backgroundColor: PRIORITY_STYLE[p].color }}
-                />
-                <span className="font-semibold">{p}</span>
-                <span className="text-muted-foreground">{PRIORITY_STYLE[p].label}</span>
-              </DropdownMenuCheckboxItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-
-        <DropdownMenu>
-          <FilterButton
-            label="Status"
-            count={filters.statuses.length}
-          />
-          <DropdownMenuContent align="end" className="w-56">
-            <DropdownMenuLabel>Pokaż statusy</DropdownMenuLabel>
-            <DropdownMenuSeparator />
-            {ALL_STATUSES.map((s) => (
-              <DropdownMenuCheckboxItem
-                key={s}
-                checked={filters.statuses.includes(s)}
-                onCheckedChange={(on) => set({ statuses: toggle(filters.statuses, s, on === true) })}
-                onSelect={(e) => e.preventDefault()}
-              >
-                {STATUS_LABEL[s]}
-              </DropdownMenuCheckboxItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="relative w-64">
+        <SearchIcon
+          className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+          aria-hidden="true"
+        />
+        <Input
+          value={filters.query}
+          onChange={(e) => set({ query: e.target.value })}
+          placeholder="Szukaj: adres, opis, numer"
+          aria-label="Szukaj zgłoszeń"
+          className="h-8 pl-8"
+        />
+      </div>
+      <MultiFilter
+        label="Priorytet"
+        heading="Pokaż priorytety"
+        options={ALL_PRIORITIES}
+        selected={filters.priorities}
+        onChange={(priorities) => set({ priorities })}
+        render={(p) => (
+          <>
+            <span
+              aria-hidden="true"
+              className="size-2.5 rounded-full"
+              style={{ backgroundColor: PRIORITY_STYLE[p].color }}
+            />
+            <span className="font-semibold">{p}</span>
+            <span className="text-muted-foreground">{PRIORITY_STYLE[p].label}</span>
+          </>
+        )}
+      />
+      <MultiFilter
+        label="Status"
+        heading="Pokaż statusy"
+        options={ALL_STATUSES}
+        selected={filters.statuses}
+        onChange={(statuses) => set({ statuses })}
+        render={(s) => STATUS_LABEL[s]}
+      />
+      <MultiFilter
+        label="Rodzaj"
+        heading="Pokaż rodzaje zdarzeń"
+        options={ALL_KINDS}
+        selected={filters.kinds}
+        onChange={(kinds) => set({ kinds })}
+        render={(k) => KIND_LABEL[k]}
+      />
+      <MultiFilter
+        label="Scenariusz"
+        heading="Pokaż scenariusze"
+        options={ALL_SCENARIOS}
+        selected={filters.scenarios}
+        onChange={(scenarios) => set({ scenarios })}
+        render={(s) => `${s}. ${SCENARIO_LABEL[s]}`}
+      />
       {!isDefaultFilters(filters) && (
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="ml-auto shrink-0 text-muted-foreground"
-          onClick={() => onChange(DEFAULT_FILTERS)}
-          aria-label="Wyczyść filtry"
-          title="Wyczyść filtry"
-        >
-          <XIcon />
+        <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => onChange(DEFAULT_FILTERS)}>
+          <XIcon /> Wyczyść
         </Button>
       )}
+      <span className="ml-auto text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+        {shown} z {total} zgłoszeń
+      </span>
     </div>
   )
 }

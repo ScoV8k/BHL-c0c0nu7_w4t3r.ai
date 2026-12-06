@@ -38,13 +38,11 @@ import {
   type Priority,
   type Scenario,
 } from "@/data/incidents"
+import { byOperator } from "@/lib/fields"
 import { cn } from "@/lib/utils"
 
 export type IncidentPatch = Partial<Incident>
 
-const now = () => new Date().toTimeString().slice(0, 5)
-// Zmiana przez operatora: źródło "operator" (AI już tego pola nie nadpisze).
-const byOperator = <T,>(value: T): Field<T> => ({ value, source: "operator", at: now(), author: "Operator" })
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return (
@@ -120,8 +118,7 @@ export function IncidentDetails({
   const finished = incident.status === "zakonczone" || incident.status === "anulowane"
 
   return (
-    // max-w: czytelne wiersze także w widoku bez mapy, gdy karta zajmuje cały rząd
-    <div className="flex max-w-3xl flex-col gap-4">
+    <div className="flex flex-col gap-4">
       <section className="flex flex-col gap-1">
         <SectionLabel>Streszczenie (LLM)</SectionLabel>
         <p className="text-sm leading-relaxed">{incident.summary}</p>
