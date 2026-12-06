@@ -4,6 +4,14 @@ __pycache__/
 node_modules/
 .env
 data/*.db
+data/*.db-wal
+data/*.db-shm
 data/audio/*
 !data/audio/.gitkeep
 claude.md
+# review-branch: lokalna specyfikacja do review (nie dla zespołu)
+.claude/skills/review-branch/references/project-spec.md
+# lokalne raporty z review (nie dla zespołu)
+docs/reviews/
+# lokalna konfiguracja Claude Code (agenci, skille)
+.claude/

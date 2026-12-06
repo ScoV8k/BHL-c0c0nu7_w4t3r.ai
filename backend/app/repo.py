@@ -11,20 +11,24 @@ Reguły wymuszane tutaj (nie w modelu):
 
 Każda funkcja przyjmuje opcjonalne `c` (otwarte połączenie), żeby dało się je składać w jedną transakcję.
 """
-import contextlib, json, math
+import contextlib, functools, json, math, pathlib, re
+import yaml
 from datetime import datetime, timedelta, timezone
-from . import db
+from . import db, rules
 
-KINDS = ["medyczne", "wypadek", "pozar", "zaginiecie", "skutki_zywiolu", "pomoc_codzienna", "inne"]
+KINDS = ["medical", "accident", "fire", "missing_person", "aftermath_of_natural_disaster", "daily_help", "other"]
 PRIORITIES = ["P1", "P2", "P3", "P4"]
 VICTIMS = ("0", "1", "2-5", "6+")           # "0" = brak poszkodowanych; NULL = nie wiadomo
 SCENARIOS_WITH_VOLUNTEERS = {1, 2, 3}      # 4 = tylko służby
 VOLUNTEER_ONLY_SCENARIOS = {1, 3}          # zamyka je KONIEC od wolontariusza
-SKILLS = ["pierwsza_pomoc", "samochod", "poszukiwania", "sprzatanie", "opieka", "noszenie", "transport"]
+SKILLS = ["first_aid", "car", "search", "cleanup", "care", "carrying", "transport"]
 EDITABLE_FIELDS = {"priority", "kind", "scenario", "units_needed"}    # z {value, source, at, author}
 PLAIN_FIELDS = {"address", "lat", "lon", "short", "victims", "volunteers_needed"}
-LABEL_AXES = ["rodzaj_zdarzenia", "zagrozenie_zycia", "czas_krytyczny", "poszkodowani",
-              "bezpieczne_dla_wolontariusza", "potrzebne_rece"]
+LABEL_AXES = list(rules.load_axes())          # z backend/config/labels.yaml (jedno źródło prawdy)
+# dozwolone wartości osi, wyprowadzone z labels.yaml (słownictwo jak w basal/classify.py; tak/nie to bool).
+# Nieznana wartość = 422, nie cicha śmieć. Rodzaje zdarzeń (KINDS) muszą się zgadzać z osią event_type.
+LABEL_VALUES = {axis: ([True, False] if a["typ"] == "noul" else list(a["wartosci"])) for axis, a in rules.load_axes().items()}
+assert LABEL_VALUES["event_type"] == KINDS and LABEL_VALUES["injured_people"] == list(VICTIMS), "labels.yaml rozjechał się z repo.py"
 REVIEW_BELOW = 0.6        # pewność etykiety poniżej progu => znacznik 'do sprawdzenia'
 ANSWER_TTL_MIN = 3        # brak odpowiedzi wolontariusza => kolejny kandydat
 EXTRA_CANDIDATES = 0      # dokumentacja: o 1-2 osoby więcej niż trzeba; wstrzymane (commit 686a4b5)
@@ -117,8 +121,20 @@ def _parse(inc):
     return inc
 
 
-def _bump(c, incident_id):
-    c.execute("UPDATE incidents SET version=version+1, updated_at=? WHERE id=?", (_now(), incident_id))
+def _begin(c):
+    """Zaczyna transakcję z zamkiem zapisu, o ile jeszcze nie trwa (BEGIN IMMEDIATE). Dzięki temu
+    odczyt-zmiana-zapis na zgłoszeniu (wersja, JSON fields/labels/suggestions) jest atomowy między żądaniami."""
+    if not c.in_transaction:
+        c.execute("BEGIN IMMEDIATE")
+
+
+def _bump(c, incident_id, expected_version=None):
+    """Podnosi wersję. Z expected_version: UPDATE ... AND version=? i Conflict, gdy ktoś był szybszy."""
+    sql, args = "UPDATE incidents SET version=version+1, updated_at=? WHERE id=?", [_now(), incident_id]
+    if expected_version is not None:
+        sql += " AND version=?"; args.append(expected_version)
+    if c.execute(sql, args).rowcount == 0 and expected_version is not None:
+        raise Conflict(f"nieaktualna wersja zgłoszenia {incident_id} (oczekiwano {expected_version})")
 
 
 def _raw_incident(c, incident_id):
@@ -131,6 +147,7 @@ def _scenario(inc):
 
 
 def _add_suggestion(c, incident_id, field, value, note):
+    _begin(c)
     cur = _j(_row(c, "SELECT suggestions FROM incidents WHERE id=?", (incident_id,))["suggestions"], [])
     cur.append({"field": field, "value": value, "note": note, "at": _now()})
     c.execute("UPDATE incidents SET suggestions=? WHERE id=?", (_dump(cur), incident_id))
@@ -159,6 +176,7 @@ def add_chunk(incident_id, text, seq=None, actor="whisper", c=None):
     if not (text or "").strip():
         raise RuleViolation("pusty fragment")
     with _use(c) as c:
+        _begin(c)
         inc = _raw_incident(c, incident_id)
         if inc["status"] in TERMINAL_INCIDENT:
             raise RuleViolation("zgłoszenie jest zamknięte lub anulowane")
@@ -241,6 +259,7 @@ def _validate_field(field, value):
 
 def _apply_field(c, incident_id, field, value, source, author):
     """Rdzeń reguły 'AI nie nadpisuje operatora'. Zwraca {'applied': bool, 'suggestion': bool}."""
+    _begin(c)
     if source not in ("ai", "operator"):
         raise RuleViolation("source: ai | operator")
     _validate_field(field, value)
@@ -262,6 +281,10 @@ def _apply_field(c, incident_id, field, value, source, author):
 def _apply_label(c, incident_id, axis, value, confidence, source):
     if axis not in LABEL_AXES:
         raise RuleViolation(f"oś etykiety: {LABEL_AXES}")
+    allowed = LABEL_VALUES.get(axis)
+    if allowed is not None and not any(value is a or (type(value) is type(a) and value == a) for a in allowed):
+        raise RuleViolation(f"{axis}: dozwolone wartości {allowed}, dostałem {value!r}")
+    _begin(c)
     labels = _j(_raw_incident(c, incident_id)["labels"], {})
     cur = labels.get(axis)
     if source == "ai" and cur and cur.get("source") == "operator" and cur["value"] != value:
@@ -277,9 +300,48 @@ def _apply_label(c, incident_id, axis, value, confidence, source):
     return {"applied": True, "suggestion": False}
 
 
+# Zwykłe kolumny (PLAIN_FIELDS) mają źródło (ai/operator) w incidents.fields[pole], jak pola edytowalne.
+
+
+def _set_sourced(c, incident_id, field, value, source, author):
+    """Zapisuje address/victims w kolumnie i źródło w fields[field] ({value, source, at, author}, jak pola edytowalne)."""
+    _begin(c)
+    c.execute(f"UPDATE incidents SET {field}=? WHERE id=?", (value, incident_id))
+    fields = _j(_row(c, "SELECT fields FROM incidents WHERE id=?", (incident_id,))["fields"], {})
+    fields[field] = {"value": value, "source": source, "at": _now(), "author": author}
+    c.execute("UPDATE incidents SET fields=? WHERE id=?", (_dump(fields), incident_id))
+
+
+def _validate_plain(field, value):
+    if field == "victims" and value is not None and value not in VICTIMS:
+        raise RuleViolation("victims: 0 | 1 | 2-5 | 6+")
+    if field == "volunteers_needed" and (isinstance(value, bool) or not isinstance(value, int) or value < 0):
+        raise RuleViolation("volunteers_needed: liczba całkowita >= 0")
+    if field in ("lat", "lon") and value is not None:
+        _check_number({field: value}, field, *((-90, 90) if field == "lat" else (-180, 180)))
+
+
+def _apply_plain(c, incident_id, field, value, source, author):
+    """Zwykłe pole ze źródłem. AI nadpisuje tylko puste pole albo własną wcześniejszą wartość; wartość operatora
+    (lub o nieznanym źródle, np. wpisaną przy tworzeniu zgłoszenia) zostaje, a AI dopisuje tylko sugestię."""
+    if source not in ("ai", "operator"):
+        raise RuleViolation("source: ai | operator")
+    _validate_plain(field, value)
+    _begin(c)
+    cur = _row(c, f"SELECT {field}, fields FROM incidents WHERE id=?", (incident_id,))
+    cur_source = (_j(cur["fields"], {}).get(field) or {}).get("source")
+    empty = cur[field] in (None, "") or (field == "volunteers_needed" and cur[field] == 0 and cur_source is None)
+    if source == "ai" and not empty and cur[field] != value and cur_source != "ai":
+        _add_suggestion(c, incident_id, field, value, f"AI sugeruje {field}={value}; w zgłoszeniu jest {cur[field]}")
+        return {"applied": False, "suggestion": True}
+    _set_sourced(c, incident_id, field, value, source, author)
+    return {"applied": True, "suggestion": False}
+
+
 def update_field(incident_id, field, value, source, version, author, c=None):
     """PATCH /incidents/{id}: {pole, wartość, źródło, wersja}. Pola edytowalne, zwykłe i etykiety ('labels.<oś>')."""
     with _use(c) as c:
+        _begin(c)
         inc = _raw_incident(c, incident_id)
         if inc["status"] in TERMINAL_INCIDENT:
             raise RuleViolation("zgłoszenie jest zamknięte lub anulowane")
@@ -288,15 +350,12 @@ def update_field(incident_id, field, value, source, version, author, c=None):
         if field in EDITABLE_FIELDS:
             res = _apply_field(c, incident_id, field, value, source, author)
         elif field in PLAIN_FIELDS:
-            if field == "victims" and value is not None and value not in VICTIMS:
-                raise RuleViolation("victims: 0 | 1 | 2-5 | 6+")
-            c.execute(f"UPDATE incidents SET {field}=? WHERE id=?", (value, incident_id))
-            res = {"applied": True, "suggestion": False}
+            res = _apply_plain(c, incident_id, field, value, source, author)
         elif field.startswith("labels."):
             res = _apply_label(c, incident_id, field.split(".", 1)[1], value, None, source)
         else:
             raise RuleViolation(f"pole niedostępne do edycji: {field}")
-        _bump(c, incident_id)
+        _bump(c, incident_id, version)
         audit(c, author, "update_incident_field", {"id": incident_id, "field": field, "value": value, "source": source}, res)
         return {**res, "version": version + 1}
 
@@ -314,6 +373,7 @@ def evaluate_incident(incident_id, summary=None, fields=None, labels=None, resul
     summary/fields: LLM czyszczący; labels: basal-omni {oś: {value, confidence}};
     result: {priority, scenario, units_needed?, volunteers_needed?, gap, skills_required, reasons}."""
     with _use(c) as c:
+        _begin(c)
         inc = _raw_incident(c, incident_id)
         if inc["status"] in TERMINAL_INCIDENT:
             raise RuleViolation("zgłoszenie jest zamknięte lub anulowane")
@@ -323,27 +383,22 @@ def evaluate_incident(incident_id, summary=None, fields=None, labels=None, resul
         for k, v in (fields or {}).items():           # address, victims z LLM czyszczącego
             if k not in ("address", "victims"):
                 raise RuleViolation("fields: address | victims")
-            if k == "victims" and v is not None and v not in VICTIMS:
-                raise RuleViolation("victims: 0 | 1 | 2-5 | 6+")
-            if inc[k] in (None, ""):
-                c.execute(f"UPDATE incidents SET {k}=? WHERE id=?", (v, incident_id))
-            elif inc[k] != v:
-                _add_suggestion(c, incident_id, k, v, f"LLM wyciągnął {k}={v}; w zgłoszeniu jest {inc[k]}")
+            applied[k] = _apply_plain(c, incident_id, k, v, "ai", actor)
         for axis, lab in (labels or {}).items():
             applied[f"labels.{axis}"] = _apply_label(c, incident_id, axis, lab["value"], lab.get("confidence"), "ai")
-            if axis == "rodzaj_zdarzenia":
+            if axis == "event_type":
                 applied["kind"] = _apply_field(c, incident_id, "kind", lab["value"], "ai", actor)
         if result:
             for f in ("priority", "scenario", "units_needed"):
                 if result.get(f) is not None:
                     applied[f] = _apply_field(c, incident_id, f, result[f], "ai", actor)
             if result.get("volunteers_needed") is not None:
-                c.execute("UPDATE incidents SET volunteers_needed=? WHERE id=?", (result["volunteers_needed"], incident_id))
+                applied["volunteers_needed"] = _apply_plain(c, incident_id, "volunteers_needed", result["volunteers_needed"], "ai", actor)
             ev = {"reasons": result.get("reasons", []), "gap": result.get("gap"),
                   "skills_required": result.get("skills_required", [])}
             c.execute("UPDATE incidents SET evaluation=? WHERE id=?", (_dump(ev), incident_id))
             c.execute("UPDATE incidents SET status='ocenione' WHERE id=? AND status='nowe'", (incident_id,))
-        _bump(c, incident_id)
+        _bump(c, incident_id, inc["version"])
         audit(c, actor, "evaluate_incident", {"id": incident_id, "summary": summary is not None,
                                               "labels": list(labels or {}), "result": result}, applied)
         return {"applied": applied, "version": inc["version"] + 1}
@@ -354,6 +409,7 @@ def cancel_incident(incident_id, reason, actor, c=None):
     if not (reason or "").strip():
         raise RuleViolation("anulowanie wymaga powodu")
     with _use(c) as c:
+        _begin(c)
         inc = _raw_incident(c, incident_id)
         if inc["status"] in TERMINAL_INCIDENT:
             raise RuleViolation(f"zgłoszenie już {inc['status']}")
@@ -365,20 +421,33 @@ def cancel_incident(incident_id, reason, actor, c=None):
         audit(c, actor, "cancel_incident", {"id": incident_id}, None, reason)
 
 
-def close_incident(incident_id, actor, approved_by=None, c=None):
-    """Zgłoszenie obsługiwane przez służby (jednostki lub scenariusz 2/4) zamyka tylko człowiek (approved_by)."""
+def close_incident(incident_id, actor, approved_by=None, by_volunteer_sms=False, c=None):
+    """Zamknięcie zawsze wymaga zgody człowieka (approved_by). Jedyny wyjątek: by_volunteer_sms=True, czyli KONIEC od
+    ostatniego wolontariusza w scenariuszu 1 lub 3 (zgłoszenie tylko dla wolontariuszy). Jeśli do takiego zgłoszenia
+    przypisano jednostki służb, SMS nie zamyka go i nie rzuca błędu: zostaje sugestia dla operatora.
+    Zwraca True, gdy zgłoszenie zostało zamknięte."""
     with _use(c) as c:
+        _begin(c)
         inc = _raw_incident(c, incident_id)
         if inc["status"] in TERMINAL_INCIDENT:
             raise RuleViolation(f"zgłoszenie już {inc['status']}")
-        has_units = c.execute("SELECT COUNT(*) FROM units WHERE incident_id=?", (incident_id,)).fetchone()[0] > 0
-        if (has_units or inc["units_approved"] or _scenario(inc) in (2, 4)) and not approved_by:
-            raise ApprovalRequired("zamknięcie zgłoszenia obsługiwanego przez służby wymaga zgody operatora")
+        if not approved_by:
+            if not (by_volunteer_sms and _scenario(inc) in VOLUNTEER_ONLY_SCENARIOS):
+                raise ApprovalRequired("zamknięcie zgłoszenia wymaga zgody operatora")
+            has_units = c.execute("SELECT COUNT(*) FROM units WHERE incident_id=?", (incident_id,)).fetchone()[0] > 0
+            if has_units or inc["units_approved"]:
+                _add_suggestion(c, incident_id, "status", "zakonczone",
+                                "Wolontariusze zakończyli zadanie, ale do zgłoszenia przypisano jednostki służb; "
+                                "zamknięcie decyduje operator")
+                audit(c, actor, "close_incident", {"id": incident_id}, {"closed": False, "reason": "jednostki służb"})
+                return False
         c.execute("UPDATE incidents SET status='zakonczone', closed_at=? WHERE id=?", (_now(), incident_id))
         _abort_assignments(c, incident_id, "Zgłoszenie zamknięte. Dziękujemy za pomoc!")
         _release_units(c, incident_id)
         _bump(c, incident_id)
-        audit(c, actor, "close_incident", {"id": incident_id, "approved_by": approved_by})
+        audit(c, actor, "close_incident", {"id": incident_id, "approved_by": approved_by, "by_volunteer_sms": by_volunteer_sms},
+              {"closed": True})
+        return True
 
 
 def _release_units(c, incident_id):
@@ -423,6 +492,7 @@ def dispatch_units(incident_id, unit_ids, approved_by, actor, c=None):
     if not approved_by:
         raise ApprovalRequired("wysłanie jednostek wymaga zgody operatora")
     with _use(c) as c:
+        _begin(c)
         inc = _raw_incident(c, incident_id)
         if inc["status"] in TERMINAL_INCIDENT:
             raise RuleViolation("zgłoszenie jest zamknięte lub anulowane")
@@ -446,6 +516,7 @@ def edit_dispatch(unit_id, actor, status=None, incident_id=None, free_at=None, l
     if status and status not in statuses:
         raise RuleViolation(f"status: {statuses}")
     with _use(c) as c:
+        _begin(c)
         u = _need(_row(c, "SELECT * FROM units WHERE id=?", (unit_id,)), "jednostka", unit_id)
         new_status = status or u["status"]
         reassign = (incident_id is not None and incident_id != u["incident_id"]) or \
@@ -472,6 +543,7 @@ _PROFILE_FIELDS = {"name", "profile", "labels", "lat", "lon", "max_distance_km",
 def register_volunteer(phone, actor="system", c=None, **profile):
     """SMS START: szkic profilu ('oczekuje'). Ponowny START po STOP wraca do 'oczekuje'."""
     with _use(c) as c:
+        _begin(c)
         v = _row(c, "SELECT * FROM volunteers WHERE phone=?", (phone,))
         if v:
             if v["status"] == "nieaktywny":
@@ -485,6 +557,14 @@ def register_volunteer(phone, actor="system", c=None, **profile):
         return vid
 
 
+def _check_number(fields, name, lo, hi, lo_open=False):
+    if name not in fields:
+        return
+    v = fields[name]
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)             or v < lo or v > hi or (lo_open and v == lo):
+        raise RuleViolation(f"{name}: liczba z zakresu {'(' if lo_open else '['}{lo}, {hi}]")
+
+
 def update_volunteer_profile(volunteer_id, actor="agent", c=None, **fields):
     bad = set(fields) - _PROFILE_FIELDS
     if bad or not fields:
@@ -495,6 +575,11 @@ def update_volunteer_profile(volunteer_id, actor="agent", c=None, **fields):
             raise RuleViolation(f"nieznane umiejętności: {sorted(unknown)}")
     if "trust_level" in fields and fields["trust_level"] not in (1, 2, 3):
         raise RuleViolation("trust_level: 1..3")
+    _check_number(fields, "max_distance_km", 0, 100, lo_open=True)
+    _check_number(fields, "lat", -90, 90)
+    _check_number(fields, "lon", -180, 180)
+    if "available" in fields and (isinstance(fields["available"], float) or fields["available"] not in (0, 1)):
+        raise RuleViolation("available: 0 | 1")
     for k in ("profile", "labels"):
         if k in fields:
             fields[k] = _dump(fields[k])
@@ -558,12 +643,13 @@ def find_volunteers(lat, lon, required_skills=None, limit=10, exclude_incident=N
     for v in rows:
         _vol_parse(v)
         d = distance_km(lat, lon, v["lat"], v["lon"])
-        if d > v["max_distance_km"]:
+        reach = max(v["max_distance_km"], 0.1)          # stare/błędne dane (0) nie mogą dzielić przez zero
+        if d > reach:
             continue
         match = len(req & set(v["labels"])) / len(req) if req else 1.0
         if strict_skills and match < 1.0:
             continue
-        prox = max(0.0, 1 - d / v["max_distance_km"])
+        prox = max(0.0, 1 - d / reach)
         v["distance_km"] = round(d, 2)
         v["score"] = round(0.5 * prox + 0.3 * match + 0.2 * (v["trust_level"] - 1) / 2, 3)
         out.append(v)
@@ -582,15 +668,31 @@ def _volunteer_gate(inc):
     return None
 
 
+@functools.lru_cache(maxsize=None)
+def _sms_config():
+    with open(pathlib.Path(__file__).resolve().parents[1] / "config" / "sms_warnings.yaml", encoding="utf-8") as f:
+        return yaml.safe_load(f)
+
+
+def _kind(inc):
+    f = _j(inc["fields"], {}).get("kind")
+    return f["value"] if f else None
+
+
 def _task_sms(inc):
+    """SMS z zadaniem. Ostrzeżenie zależy od rodzaju zdarzenia (config/sms_warnings.yaml), domyślnie brak."""
+    cfg, kind = _sms_config(), _kind(inc)
+    title = inc["short"] or inc["summary"] or cfg["kind_names"].get(kind) or "pomoc"
     where = inc["address"] or "okolica zgłoszenia"
-    return (f"Zadanie: {inc['short'] or inc['summary'] or 'pomoc'}. Miejsce: {where}. "
-            "Odpisz TAK (przyjmuję) lub NIE. Nie wchodź do wody powyżej kolan.")
+    text = f"Zadanie: {title}. Miejsce: {where}. Odpisz TAK (przyjmuję) lub NIE."
+    warning = (cfg.get("warnings") or {}).get(kind)
+    return f"{text} {warning}" if warning else text
 
 
 def notify_volunteers(incident_id, volunteer_ids, actor, c=None):
     """POST /incidents/{id}/volunteers/notify. Automatyczne w scenariuszach 1-3; operator może wstrzymać."""
     with _use(c) as c:
+        _begin(c)
         inc = _raw_incident(c, incident_id)
         why = _volunteer_gate(inc)
         if why:
@@ -617,6 +719,7 @@ def fill_incident(incident_id, actor="system", auto=True, c=None):
     """Dobiera i powiadamia tylu kandydatów, ilu brakuje do volunteers_needed (+ EXTRA_CANDIDATES).
     auto=True: gdy nie wolno (wstrzymane, scenariusz 4, brak danych) po cichu zwraca []."""
     with _use(c) as c:
+        _begin(c)
         inc = _raw_incident(c, incident_id)
         why = _volunteer_gate(inc)
         if not why and (inc["lat"] is None or inc["volunteers_needed"] <= 0):
@@ -647,6 +750,7 @@ def list_assignments(incident_id=None, volunteer_id=None, status=None, c=None):
 def start_assignment(assignment_id, actor="system", c=None):
     """zgoda -> w_toku (np. gdy wolontariusz dotarł; wywołuje symulacja lub operator)."""
     with _use(c) as c:
+        _begin(c)
         a = _need(_row(c, "SELECT * FROM assignments WHERE id=?", (assignment_id,)), "przydział", assignment_id)
         if a["status"] != "zgoda":
             raise RuleViolation(f"przydział w stanie {a['status']}, oczekiwano zgoda")
@@ -661,6 +765,7 @@ def expire_unanswered(now=None, actor="system", c=None):
     now_dt = datetime.strptime(now, "%Y-%m-%d %H:%M:%S") if now else datetime.now(timezone.utc).replace(tzinfo=None)
     cutoff = _ts(now_dt - timedelta(minutes=ANSWER_TTL_MIN))
     with _use(c) as c:
+        _begin(c)
         rows = _rows(c, "SELECT id,incident_id FROM assignments WHERE status='powiadomiony' AND notified_at<=?", (cutoff,))
         for r in rows:
             c.execute("UPDATE assignments SET status='brak_odpowiedzi', answered_at=? WHERE id=?", (_ts(now_dt), r["id"]))
@@ -696,6 +801,7 @@ def handle_sms(phone, text, channel, c=None):
         raise RuleViolation("kanał: wolontariusz | obywatel")
     text = (text or "").strip()
     with _use(c) as c:
+        _begin(c)
         if channel == "obywatel":
             if not text:
                 raise RuleViolation("pusty SMS")
@@ -711,8 +817,15 @@ def _reply(c, v, body, incident_id=None, assignment_id=None):
     log_sms("out", "wolontariusz", v["phone"], body, v["id"], incident_id, assignment_id, c=c)
 
 
+# pierwsze słowo SMS-a, z pominięciem interpunkcji i spacji z przodu
+_CMD_RE = re.compile(r"^\W*([A-Za-zĄĆĘŁŃÓŚŹŻąćęłńóśźż]+)")
+
+
 def _volunteer_sms(c, phone, text):
-    cmd = text.upper().split()[0] if text else ""
+    # Ograniczenie PoC: pole `kanal` w SMS-ie jest deklaracją nadawcy i nie jest sprawdzane względem numeru
+    # (numer wolontariusza może wysłać SMS jako 'obywatel'). W produkcji kanał wynika z numeru docelowego bramki.
+    m = _CMD_RE.match(text or "")
+    cmd = m.group(1).upper() if m else ""             # "Tak, jadę", "tak." i "TAK!" to wszystko TAK
     v = _row(c, "SELECT * FROM volunteers WHERE phone=?", (phone,))
     log_sms("in", "wolontariusz", phone, text, v["id"] if v else None, c=c)
     if cmd == "START":
@@ -733,6 +846,7 @@ def _volunteer_sms(c, phone, text):
         audit(c, f"volunteer:{v['id']}", "sms_STOP", {})
         return {"changed": True, "volunteer_status": "nieaktywny"}
     if cmd not in ("TAK", "NIE", "KONIEC", "PROBLEM"):
+        _reply(c, v, "Nie rozumiem. Odpisz TAK, NIE, KONIEC, PROBLEM lub STOP.")
         return {"changed": False}
     want = ("powiadomiony",) if cmd in ("TAK", "NIE") else ("zgoda", "w_toku")
     a = _row(c, f"SELECT * FROM assignments WHERE volunteer_id=? AND status IN {_in(want)} ORDER BY id DESC LIMIT 1",
@@ -765,8 +879,8 @@ def _volunteer_sms(c, phone, text):
         left = c.execute("SELECT COUNT(*) FROM assignments WHERE incident_id=? AND status IN ('proponowany','powiadomiony','zgoda','w_toku')",
                          (iid,)).fetchone()[0]
         if _scenario(inc) in VOLUNTEER_ONLY_SCENARIOS and not left:
-            close_incident(iid, who, approved_by=None, c=c)       # tylko wolontariusze: zamyka KONIEC
-            res["incident_closed"] = True
+            if close_incident(iid, who, by_volunteer_sms=True, c=c):      # tylko wolontariusze: zamyka KONIEC
+                res["incident_closed"] = True
         elif _scenario(inc) == 2:
             _add_suggestion(c, iid, "status", "zakonczone",
                             "Wolontariusz zakończył zadanie; zamknięcie zgłoszenia ze służbami decyduje operator")

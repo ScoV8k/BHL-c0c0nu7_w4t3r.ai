@@ -6,3 +6,4 @@ pytest
 av>=14,<17
 ollama
 pydantic
+pyyaml
