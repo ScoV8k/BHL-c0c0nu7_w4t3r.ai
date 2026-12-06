@@ -14,7 +14,7 @@ Każda funkcja przyjmuje opcjonalne `c` (otwarte połączenie), żeby dało się
 import contextlib, functools, json, math, pathlib, re
 import yaml
 from datetime import datetime, timedelta, timezone
-from . import db, rules
+from . import db, geocode, rules
 
 KINDS = ["medical", "accident", "fire", "missing_person", "aftermath_of_natural_disaster", "daily_help", "other"]
 PRIORITIES = ["P1", "P2", "P3", "P4"]
@@ -168,6 +168,8 @@ def create_incident(source="call", reporter_phone=None, audio_path=None, created
             cols.append("created_at"); vals.append(created_at)
         iid = c.execute(f"INSERT INTO incidents({','.join(cols)}) VALUES({','.join('?' * len(cols))})", vals).lastrowid
         audit(c, actor, "create_incident", {"source": source, "reporter_phone": reporter_phone}, {"id": iid})
+        if plain.get("address") and plain.get("lat") is None:
+            _geocode_incident(c, iid)
         return iid
 
 
@@ -335,7 +337,45 @@ def _apply_plain(c, incident_id, field, value, source, author):
         _add_suggestion(c, incident_id, field, value, f"AI sugeruje {field}={value}; w zgłoszeniu jest {cur[field]}")
         return {"applied": False, "suggestion": True}
     _set_sourced(c, incident_id, field, value, source, author)
+    if field == "address":
+        _geocode_incident(c, incident_id)
     return {"applied": True, "suggestion": False}
+
+
+def _set_precision(c, incident_id, precision):
+    """Precyzja pozycji z geokodera w fields.position_precision (None = usuń). Nie jest kolumną."""
+    fields = _j(_row(c, "SELECT fields FROM incidents WHERE id=?", (incident_id,))["fields"], {})
+    if precision is None:
+        fields.pop("position_precision", None)
+    else:
+        fields["position_precision"] = {"value": precision, "source": "ai", "at": _now(), "author": "geocoder"}
+    c.execute("UPDATE incidents SET fields=? WHERE id=?", (_dump(fields), incident_id))
+
+
+def _geocode_incident(c, incident_id):
+    """Adres -> lat/lon ze słownika demo (geocode.yaml). Pozycji ustawionej przez operatora (lub wpisanej przy tworzeniu
+    zgłoszenia) nie ruszamy; AI poprawia tylko własną. Nowy adres nieznany geokoderowi = pozycja z geokodera znika
+    (nie zostawiamy współrzędnych starego adresu). Precyzję trafienia zapisujemy w fields.position_precision."""
+    row = _row(c, "SELECT address, lat, lon, fields FROM incidents WHERE id=?", (incident_id,))
+    hit = geocode.geocode(row["address"])
+    src = _j(row["fields"], {})
+    owner = [(src.get(k) or {}).get("source") for k in ("lat", "lon")]
+    if row["lat"] is not None and any(o != "ai" for o in owner):
+        return None
+    if not hit:
+        if row["lat"] is None and "position_precision" not in src:
+            return None
+        for f in ("lat", "lon"):
+            _set_sourced(c, incident_id, f, None, "ai", "geocoder")
+        _set_precision(c, incident_id, None)
+        audit(c, "geocoder", "geocode_incident", {"id": incident_id, "address": row["address"]}, {"lat": None, "lon": None})
+        return None
+    _set_sourced(c, incident_id, "lat", hit["lat"], "ai", "geocoder")
+    _set_sourced(c, incident_id, "lon", hit["lon"], "ai", "geocoder")
+    _set_precision(c, incident_id, hit["precision"])
+    audit(c, "geocoder", "geocode_incident", {"id": incident_id, "address": row["address"]},
+          {"lat": hit["lat"], "lon": hit["lon"], "precision": hit["precision"]})
+    return hit
 
 
 def update_field(incident_id, field, value, source, version, author, c=None):
@@ -396,12 +436,133 @@ def evaluate_incident(incident_id, summary=None, fields=None, labels=None, resul
                 applied["volunteers_needed"] = _apply_plain(c, incident_id, "volunteers_needed", result["volunteers_needed"], "ai", actor)
             ev = {"reasons": result.get("reasons", []), "gap": result.get("gap"),
                   "skills_required": result.get("skills_required", [])}
+            for extra in ("eta", "units_by_type", "review", "points"):       # liczby, które operator ma widzieć (np. "karetka za 28 min")
+                if extra in result:
+                    ev[extra] = result[extra]
             c.execute("UPDATE incidents SET evaluation=? WHERE id=?", (_dump(ev), incident_id))
             c.execute("UPDATE incidents SET status='ocenione' WHERE id=? AND status='nowe'", (incident_id,))
         _bump(c, incident_id, inc["version"])
         audit(c, actor, "evaluate_incident", {"id": incident_id, "summary": summary is not None,
                                               "labels": list(labels or {}), "result": result}, applied)
         return {"applied": applied, "version": inc["version"] + 1}
+
+
+# ---------------------------------------------------------------- orkiestracja: etykiety -> silnik reguł -> wolontariusze
+def _minutes_until(ts, now=None):
+    if not ts:
+        return None
+    now = now or datetime.now(timezone.utc).replace(tzinfo=None)
+    return max(0.0, (datetime.strptime(ts, "%Y-%m-%d %H:%M:%S") - now).total_seconds() / 60)
+
+
+def services_eta(c, inc, labels, cfg=None):
+    """ETA służb (minuty, SYMULACJA) = czas do zwolnienia najbliższej jednostki (0, gdy wolna) + dojazd (odległość / stała
+    prędkość, z mnożnikami z etykiet). Jednostki niedostępne pomijamy. Zwraca None bez pozycji zgłoszenia lub floty."""
+    cfg = cfg or rules.load_rules()
+    if inc["lat"] is None or inc["lon"] is None:
+        return None
+    unit_type = rules.service_unit_type(labels, cfg)
+    default_busy = cfg.get("eta_symulacja", {}).get("domyslna_zajetosc_min", 30)
+    best = None
+    for u in _rows(c, "SELECT * FROM units WHERE type=? AND status<>'niedostepna' AND lat IS NOT NULL AND lon IS NOT NULL", (unit_type,)):
+        wait = 0.0 if u["status"] == "wolna" else (_minutes_until(u["free_at"]) if u["free_at"] else default_busy)
+        eta = rules.estimate_eta("sluzby", distance_km(inc["lat"], inc["lon"], u["lat"], u["lon"]), labels, wait, cfg)
+        if best is None or eta < best["eta_min"]:
+            best = {"eta_min": eta, "unit": u["callsign"], "unit_type": unit_type, "wait_min": round(wait, 1)}
+    return best
+
+
+def volunteer_eta(c, inc, labels, cfg=None):
+    """ETA najbliższego kwalifikującego się wolontariusza (symulacja). Liczymy też tych, którzy już dostali to zadanie,
+    żeby ponowna ocena nie zmieniała scenariusza. Zwraca None bez pozycji lub kandydatów."""
+    cfg = cfg or rules.load_rules()
+    if inc["lat"] is None or inc["lon"] is None:
+        return None
+    cands = find_volunteers(inc["lat"], inc["lon"], rules.required_skills(labels, cfg), limit=50, eta_for=inc["id"], c=c)
+    if not cands:
+        return None
+    v = min(cands, key=lambda x: x["distance_km"])
+    return {"eta_min": rules.estimate_eta("wolontariusz", v["distance_km"], labels, 0.0, cfg), "volunteer_id": v["id"],
+            "distance_km": v["distance_km"]}
+
+
+def _stored_labels(inc):
+    """Etykiety zgłoszenia w formacie silnika. Etykiety ustawione przez operatora mają pewność 1.0."""
+    return {axis: {"value": lab["value"], "confidence": lab.get("confidence")} for axis, lab in _j(inc["labels"], {}).items()}
+
+
+def run_rules(incident_id, actor="rules", c=None):
+    """Liczy ETA, uruchamia silnik reguł na zapisanych etykietach i zapisuje wynik (priorytet rośnie, nie spada;
+    pola operatora zostają). Scenariusze 1-3 od razu powiadamiają wolontariuszy (chyba że operator wstrzymał).
+    Zwraca {"rules": wynik silnika, "notified": [id wolontariuszy]}."""
+    with _use(c) as c:
+        _begin(c)
+        inc = _raw_incident(c, incident_id)
+        if inc["status"] in TERMINAL_INCIDENT:
+            raise RuleViolation("zgłoszenie jest zamknięte lub anulowane")
+        labels = _stored_labels(inc)
+        if not labels:
+            raise RuleViolation("brak etykiet: nie ma czego oceniać")
+        cfg = rules.load_rules()
+        svc, vol = services_eta(c, inc, labels, cfg), volunteer_eta(c, inc, labels, cfg)
+        eta = {"services_min": svc["eta_min"] if svc else None, "volunteer_min": vol["eta_min"] if vol else None}
+        cur = (_j(inc["fields"], {}).get("priority") or {}).get("value")
+        try:
+            result = rules.evaluate(labels, eta=eta, current_priority=cur, cfg=cfg)
+        except rules.ConfigError as e:
+            raise RuleViolation(str(e))
+        result["eta"] = {"services": svc, "volunteer": vol}
+        precision = (_j(inc["fields"], {}).get("position_precision") or {}).get("value")
+        result["eta"]["position_precision"] = precision
+        if inc["lat"] is None:
+            result["reasons"].append("brak pozycji zgłoszenia (adres nieznany geokoderowi): ETA i dobór wolontariuszy niedostępne")
+        elif precision in geocode.APPROXIMATE:
+            what = {"street": "środek ulicy", "interpolated": "numer interpolowany między znanymi", "place": "miejsce"}[precision]
+            result["reasons"].append(f"pozycja przybliżona ({what}): ETA orientacyjne, do potwierdzenia adresu")
+        elif svc is None:
+            result["reasons"].append("brak jednostki do policzenia ETA służb")
+        evaluate_incident(incident_id, None, None, None, result, actor, c=c)
+        notified = []
+        if result["scenario"] in SCENARIOS_WITH_VOLUNTEERS:
+            notified = fill_incident(incident_id, actor, auto=True, c=c)
+        return {"rules": result, "notified": notified}
+
+
+def evaluate_with_rules(incident_id, summary=None, fields=None, labels=None, actor="ai", c=None):
+    """POST /incidents/{id}/evaluate bez `result`: zapisuje streszczenie, pola i etykiety z potoku AI, a potem backend sam
+    liczy ETA i reguły (jedno miejsce prawdy, bez liczenia po stronie klienta). Bez etykiet tylko zapisuje."""
+    with _use(c) as c:
+        _begin(c)
+        out = evaluate_incident(incident_id, summary, fields, labels, None, actor, c=c)
+        if _stored_labels(_raw_incident(c, incident_id)):
+            out.update(run_rules(incident_id, "rules", c=c))
+            out["version"] = _raw_incident(c, incident_id)["version"]
+        return out
+
+
+def set_load(action, unit_type="karetka", busy_min=25, actor="operator", c=None):
+    """Symulacja obciążenia floty (scena C): 'increase' zajmuje wolne jednostki danego typu na `busy_min` minut
+    (status 'wyslana' bez zgłoszenia i z free_at), 'reset' zwalnia tylko takie sztucznie zajęte jednostki.
+    Prawdziwe wysyłki (z incident_id) zostają nietknięte. Po zmianie trzeba ponownie ocenić zgłoszenia (reevaluate)."""
+    if action not in ("increase", "reset"):
+        raise RuleViolation("action: increase | reset")
+    if unit_type not in rules.UNIT_TYPES:
+        raise RuleViolation(f"type: {rules.UNIT_TYPES}")
+    if isinstance(busy_min, bool) or not isinstance(busy_min, (int, float)) or not 0 < busy_min <= 240:
+        raise RuleViolation("busy_min: liczba z zakresu (0, 240]")
+    with _use(c) as c:
+        _begin(c)
+        if action == "increase":
+            ids = [u["id"] for u in _rows(c, "SELECT id FROM units WHERE type=? AND status='wolna'", (unit_type,))]
+            for uid in ids:
+                c.execute("UPDATE units SET status='wyslana', incident_id=NULL, free_at=? WHERE id=?", (_now(busy_min), uid))
+        else:
+            ids = [u["id"] for u in _rows(c, "SELECT id FROM units WHERE type=? AND status='wyslana' AND incident_id IS NULL "
+                                              "AND free_at IS NOT NULL", (unit_type,))]
+            for uid in ids:
+                c.execute("UPDATE units SET status='wolna', free_at=NULL WHERE id=?", (uid,))
+        audit(c, actor, "set_load", {"action": action, "type": unit_type, "busy_min": busy_min}, {"units": ids})
+        return {"units_changed": ids, "counts": unit_counts(c)}
 
 
 def cancel_incident(incident_id, reason, actor, c=None):
@@ -498,7 +659,8 @@ def dispatch_units(incident_id, unit_ids, approved_by, actor, c=None):
             raise RuleViolation("zgłoszenie jest zamknięte lub anulowane")
         for uid in unit_ids:
             u = _need(_row(c, "SELECT * FROM units WHERE id=?", (uid,)), "jednostka", uid)
-            if u["status"] != "wolna":
+            queued = u["status"] == "wyslana" and u["incident_id"] is None      # zajęta tylko w symulacji obciążenia
+            if u["status"] != "wolna" and not queued:
                 raise RuleViolation(f"jednostka {u['callsign']} nie jest wolna ({u['status']})")
         for uid in unit_ids:
             c.execute("UPDATE units SET status='wyslana', incident_id=? WHERE id=?", (incident_id, uid))
@@ -628,17 +790,25 @@ def list_volunteers(status=None, c=None):
     return [_vol_parse(r) for r in rows]
 
 
-def find_volunteers(lat, lon, required_skills=None, limit=10, exclude_incident=None, strict_skills=True, c=None):
+def find_volunteers(lat, lon, required_skills=None, limit=10, exclude_incident=None, strict_skills=True, eta_for=None, c=None):
     """Filtr twardy w bazie + ranking punktowy (bez modelu).
     Filtr: aktywny, dostępny, zgoda, w zasięgu max_distance_km, ma wymagane umiejętności, nie ma innego zadania.
-    Wynik: 0,5 x bliskość + 0,3 x zgodność umiejętności + 0,2 x zaufanie."""
+    Wynik: 0,5 x bliskość + 0,3 x zgodność umiejętności + 0,2 x zaufanie.
+    eta_for=<id zgłoszenia>: tryb do liczenia ETA, więc wolontariusze z zadaniem przy TYM zgłoszeniu nadal się liczą."""
     req = set(required_skills or [])
     with _use(c) as c:
-        rows = _rows(c, f"""SELECT * FROM volunteers v WHERE v.status='aktywny' AND v.available=1
-                            AND v.consent_at IS NOT NULL AND v.lat IS NOT NULL
-                            AND v.id NOT IN (SELECT volunteer_id FROM assignments WHERE status IN {_in(ACTIVE_ASSIGNMENT)})
-                            AND v.id NOT IN (SELECT volunteer_id FROM assignments WHERE incident_id=?)""",
-                     (*ACTIVE_ASSIGNMENT, exclude_incident if exclude_incident is not None else -1))
+        if eta_for is not None:
+            rows = _rows(c, f"""SELECT * FROM volunteers v WHERE v.status='aktywny' AND v.available=1
+                                AND v.consent_at IS NOT NULL AND v.lat IS NOT NULL
+                                AND v.id NOT IN (SELECT volunteer_id FROM assignments
+                                                 WHERE status IN {_in(ACTIVE_ASSIGNMENT)} AND incident_id<>?)""",
+                         (*ACTIVE_ASSIGNMENT, eta_for))
+        else:
+            rows = _rows(c, f"""SELECT * FROM volunteers v WHERE v.status='aktywny' AND v.available=1
+                                AND v.consent_at IS NOT NULL AND v.lat IS NOT NULL
+                                AND v.id NOT IN (SELECT volunteer_id FROM assignments WHERE status IN {_in(ACTIVE_ASSIGNMENT)})
+                                AND v.id NOT IN (SELECT volunteer_id FROM assignments WHERE incident_id=?)""",
+                         (*ACTIVE_ASSIGNMENT, exclude_incident if exclude_incident is not None else -1))
     out = []
     for v in rows:
         _vol_parse(v)
@@ -730,7 +900,8 @@ def fill_incident(incident_id, actor="system", auto=True, c=None):
             raise RuleViolation(why)
         in_flight = c.execute("SELECT COUNT(*) FROM assignments WHERE incident_id=? AND status IN ('powiadomiony','zgoda','w_toku')",
                               (incident_id,)).fetchone()[0]
-        missing = inc["volunteers_needed"] + EXTRA_CANDIDATES - in_flight
+        done = c.execute("SELECT COUNT(*) FROM assignments WHERE incident_id=? AND status='zakonczony'", (incident_id,)).fetchone()[0]
+        missing = inc["volunteers_needed"] + EXTRA_CANDIDATES - in_flight - done        # zakończeni też się liczą do obsady
         if missing <= 0:
             return []
         skills = _j(inc["evaluation"], {}).get("skills_required", [])
@@ -860,6 +1031,7 @@ def _volunteer_sms(c, phone, text):
         c.execute("UPDATE assignments SET status='zgoda', answered_at=? WHERE id=?", (now, a["id"]))
         _reply(c, v, f"Dziękujemy! {_task_sms(inc)}", iid, a["id"])
         accepted = c.execute("SELECT COUNT(*) FROM assignments WHERE incident_id=? AND status IN ('zgoda','w_toku')", (iid,)).fetchone()[0]
+        c.execute("UPDATE incidents SET status='przydzielone' WHERE id=? AND status IN ('nowe','ocenione')", (iid,))   # już pierwsza zgoda = ktoś jedzie
         if inc["volunteers_needed"] and accepted >= inc["volunteers_needed"]:
             for o in _rows(c, "SELECT a.id,a.volunteer_id,v.phone FROM assignments a JOIN volunteers v ON v.id=a.volunteer_id "
                               "WHERE a.incident_id=? AND a.status='powiadomiony'", (iid,)):
@@ -878,7 +1050,16 @@ def _volunteer_sms(c, phone, text):
         res = {"state": "zakonczony"}
         left = c.execute("SELECT COUNT(*) FROM assignments WHERE incident_id=? AND status IN ('proponowany','powiadomiony','zgoda','w_toku')",
                          (iid,)).fetchone()[0]
-        if _scenario(inc) in VOLUNTEER_ONLY_SCENARIOS and not left:
+        done = c.execute("SELECT COUNT(*) FROM assignments WHERE incident_id=? AND status='zakonczony'", (iid,)).fetchone()[0]
+        needed = max(inc["volunteers_needed"], 1)
+        if _scenario(inc) in VOLUNTEER_ONLY_SCENARIOS and not left and done < needed:
+            # jeden KONIEC nie zamyka zgłoszenia, które potrzebuje więcej osób: szukamy kolejnych, a gdy ich nie ma, sprawa wraca do operatora
+            more = fill_incident(iid, "system", auto=True, c=c)
+            res["next"] = more
+            if not more:
+                _add_suggestion(c, iid, "status", "zakonczone",
+                                f"Zakończyło {done} z {needed} wolontariuszy, brak kolejnych kandydatów; operator decyduje o zamknięciu")
+        elif _scenario(inc) in VOLUNTEER_ONLY_SCENARIOS and not left:
             if close_incident(iid, who, by_volunteer_sms=True, c=c):      # tylko wolontariusze: zamyka KONIEC
                 res["incident_closed"] = True
         elif _scenario(inc) == 2:

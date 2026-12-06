@@ -1,0 +1,12 @@
+{
+  "name": "Brak adresu",
+  "source": "call",
+  "chunks": [
+    "proszę pana tu jest pobity chłopak leży na chodniku krwawi z głowy",
+    "nie wiem gdzie jestem jakieś bloki obok jest żabka"
+  ],
+  "expected": {
+    "address": null,
+    "victims": "1"
+  }
+}

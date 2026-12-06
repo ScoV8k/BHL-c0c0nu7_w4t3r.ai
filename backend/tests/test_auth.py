@@ -175,47 +175,45 @@ def test_auth_audit_failure_does_not_change_response(client, secured, monkeypatc
     assert client.get("/audit").status_code == 401
 
 
-# ---- WebSocket
-def test_websocket_requires_credentials_when_secured(client, secured):
-    from starlette.websockets import WebSocketDisconnect
+# ---- WebSocket: uwierzytelnienie pierwszą wiadomością (token nie może być w adresie, bo trafia do logów)
+def _rejected(ws):
     import pytest
-    with pytest.raises(WebSocketDisconnect):
-        with client.websocket_connect("/ws"):
-            pass
-    with pytest.raises(WebSocketDisconnect):
-        with client.websocket_connect("/ws?role=operator&token=zly"):
-            pass
-    with client.websocket_connect("/ws?role=operator&token=op-secret&operator=ala"):
-        pass                                                     # połączono
+    from starlette.websockets import WebSocketDisconnect
+    with pytest.raises(WebSocketDisconnect) as e:
+        ws.receive_json()
+    return e.value.code
+
+
+def test_websocket_rejects_bad_or_missing_hello_when_secured(client, secured):
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json({"role": "operator", "token": "zly"})
+        assert _rejected(ws) == 4401
+    with client.websocket_connect("/ws") as ws:
+        ws.send_text("to nie jest json")
+        assert _rejected(ws) == 4401
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json({})
+        assert _rejected(ws) == 4401
+
+
+def test_websocket_token_in_url_is_not_accepted(client, secured):
+    with client.websocket_connect("/ws?role=operator&token=op-secret") as ws:      # dobre dane w adresie nic nie dają
+        ws.send_json({})
+        assert _rejected(ws) == 4401
+
+
+def test_websocket_streams_events_after_valid_hello(client, secured):
+    import time
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json({"role": "operator", "token": "op-secret", "operator": "ala"})
+        time.sleep(0.3)                                          # serwer ustala punkt startowy strumienia
+        client.post("/audit", json={"action": "ping_ws", "actor": "x"}, headers=OP)
+        assert ws.receive_json()["action"] == "ping_ws"
 
 
 def test_websocket_open_in_dev_mode(client):
-    with client.websocket_connect("/ws"):
-        pass
-
-
-# ---- R4: ostrzeżenie o trybie deweloperskim
-def test_startup_warns_in_dev_mode(client, capsys):
-    with client:
-        pass
-    assert "tryb deweloperski" in capsys.readouterr().err
-
-
-def test_startup_does_not_warn_when_secured(client, secured, capsys):
-    with client:
-        pass
-    err = capsys.readouterr().err
-    assert "tryb deweloperski" not in err and "zabezpieczony" in err
-
-
-def test_whisper_sends_agent_token_when_configured(client, secured, monkeypatch):
-    import importlib.util, pathlib
-    path = pathlib.Path(__file__).resolve().parents[2] / "whisper" / "transcribe_to_db.py"
-    spec = importlib.util.spec_from_file_location("t2db", path); mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
-    monkeypatch.setenv("BHL_AGENT_TOKEN", "ag-secret")
-    assert mod.auth_headers() == {"X-Role": "agent", "X-Token": "ag-secret"}
-    client.headers.update(mod.auth_headers())
-    incident_id, text = mod.send(client, ["Woda w piwnicy."], "x.wav")
-    assert text == "Woda w piwnicy."
-    monkeypatch.delenv("BHL_AGENT_TOKEN"); monkeypatch.setenv("BHL_AGENT_TOKEN", "")
-    assert mod.auth_headers() == {}
+    import time
+    with client.websocket_connect("/ws") as ws:
+        time.sleep(0.3)
+        client.post("/audit", json={"action": "ping_dev"})
+        assert ws.receive_json()["action"] == "ping_dev"

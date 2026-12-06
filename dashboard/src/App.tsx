@@ -25,9 +25,8 @@ import { describePatch, type AuditEntry, type LogFn } from "@/lib/audit"
 import { applyOverrides, mergePatch, type IncidentPatch } from "@/lib/overrides"
 import { useFleet } from "@/sim/use-fleet"
 import { useBackend } from "@/api/use-backend"
-import { actions, toResult } from "@/api/actions"
+import { actions } from "@/api/actions"
 import { ApiError } from "@/api/client"
-import { evaluate } from "@/sim/rules"
 import { useApiCalls } from "@/api/use-api-calls"
 import { NewCallPanel } from "@/components/new-call-panel"
 import { DataModeBadge } from "@/components/data-mode-badge"
@@ -55,6 +54,19 @@ export default function App() {
   const refresh = backend.refresh
   // Komunikat o błędzie zapisu (np. 409 nieaktualna wersja, 403 brak zgody), znika sam.
   const [notice, setNotice] = React.useState<string | null>(null)
+  // Scena C w trybie bazy: backend zajmuje wolne karetki, potem przeliczamy otwarte zgłoszenia (luka w pomocy).
+  const [liveLoad, setLiveLoad] = React.useState(false)
+  const toggleLiveLoad = async () => {
+    try {
+      await actions.load(liveLoad ? "reset" : "increase")
+      setLiveLoad(!liveLoad)
+      const open = backend.incidents.filter((i) => !i.awaitingAi && !["zakonczone", "anulowane"].includes(i.status))
+      await Promise.all(open.map((i) => actions.reevaluate(i.id)))
+      await refresh()
+    } catch (e) {
+      setNotice(`Nie zmieniono obciążenia: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
   React.useEffect(() => {
     if (!notice) return
     const t = window.setTimeout(() => setNotice(null), 6000)
@@ -79,7 +91,6 @@ export default function App() {
   })
   // Rozmowy w trybie bazy: zapis przez /ingest/transcript i /evaluate.
   const apiCalls = useApiCalls({
-    units,
     onStart: (id) => {
       setNewCall(false)
       setSelectedId(id)
@@ -138,10 +149,7 @@ export default function App() {
         else if (patch.labels) {
           const [axis, l] = Object.entries(patch.labels)[0]
           await actions.patchField(i, `labels.${axis}`, l!.value)
-          // Backend zapisuje etykietę, reguł nie przelicza (robi to potok AI przy /evaluate):
-          // wysyłamy wynik zastępczego silnika reguł dla poprawionych etykiet. Pola operatora backend chroni.
-          const e = evaluate({ ...i.labels, [axis]: { ...l!, confidence: 1 } }, units)
-          await actions.evaluate(id, { summary: i.summary, result: toResult(e) })
+          await actions.reevaluate(id) // reguły liczy backend; pól ustawionych przez operatora nie rusza
         } else if (patch.status === "anulowane") await actions.cancel(id, patch.cancelReason ?? "")
         else if (patch.status === "zakonczone") await actions.close(id)
         else if (patch.volunteersPaused !== undefined) await actions.pause(id, patch.volunteersPaused)
@@ -156,7 +164,7 @@ export default function App() {
         await refresh()
       }
     },
-    [updateIncident, refresh, units],
+    [updateIncident, refresh],
   )
   const changeByOperator = React.useCallback(
     (id: number, patch: IncidentPatch) => {
@@ -268,8 +276,8 @@ export default function App() {
                       setView("zgloszenia")
                       setNewCall(true)
                     }}
-                    overloaded={fleet.overloaded}
-                    onToggleLoad={() => fleet.setOverloaded((v) => !v)}
+                    overloaded={live ? liveLoad : fleet.overloaded}
+                    onToggleLoad={live ? toggleLiveLoad : () => fleet.setOverloaded((v) => !v)}
                   />
                 )}
               </div>

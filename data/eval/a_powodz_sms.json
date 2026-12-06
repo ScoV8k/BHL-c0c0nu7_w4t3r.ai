@@ -1,0 +1,11 @@
+{
+  "name": "Scena A: zalana piwnica (SMS)",
+  "source": "sms",
+  "chunks": [
+    "Dzien dobry, zalalo mi piwnice po burzy, Wał Miedzeszyński 401. Woda do kolan, nikt nie jest ranny ale mieszka tu starsza pani i sama nie da rady."
+  ],
+  "expected": {
+    "address": "Wał Miedzeszyński 401",
+    "victims": "0"
+  }
+}

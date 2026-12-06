@@ -58,6 +58,9 @@ def _cond_items(cond):
         yield axis, [_norm(w) for w in (want if isinstance(want, list) else [want])]
 
 
+UNIT_TYPES = ("karetka", "straz", "policja")
+
+
 def _validate(cfg, axes):
     def check(where, cond):
         for axis, vals in _cond_items(cond):
@@ -77,6 +80,9 @@ def _validate(cfg, axes):
     for r in cfg["reguly_twarde"]:
         if r["priorytet_min"] not in PRIORITIES:
             raise ConfigError(f"rules.yaml reguly_twarde/{r['id']}: priorytet_min {r['priorytet_min']}")
+    for kind, unit in cfg.get("eta_symulacja", {}).get("typ_jednostki_wg_rodzaju", {}).items():
+        if kind not in axes["event_type"]["wartosci"] or unit not in UNIT_TYPES:
+            raise ConfigError(f"rules.yaml eta_symulacja: {kind} -> {unit}")
     if set(cfg["progi"]) != set(PRIORITIES):
         raise ConfigError("rules.yaml: progi muszą mieć P1..P4")
     for kind in cfg["okna_krytyczne_min"]:
@@ -120,6 +126,33 @@ def estimate_eta(who, distance_km, labels=None, wait_min=0.0, cfg=None):
         if _match(r["jesli"], eff):
             mult *= r["mnoznik"]
     return round(wait_min + distance_km / cfg["predkosci_kmh"][who] * 60 * mult, 1)
+
+
+def _volunteers_count(n, injured):
+    """Liczba wolontariuszy z rules.yaml: liczba albo [min, max]. [min, max]: min; "2-5" poszkodowanych = min+1; "6+" = max."""
+    if not isinstance(n, list):
+        return n
+    lo, hi = n
+    return hi if injured == "6+" else min(hi, lo + 1) if injured == "2-5" else lo
+
+
+def service_unit_type(labels, cfg=None):
+    """Typ jednostki służb, której ETA liczymy (po rodzaju zdarzenia, z rules.yaml)."""
+    cfg = cfg or load_rules()
+    eff, _ = effective_labels(labels, cfg)
+    return cfg.get("eta_symulacja", {}).get("typ_jednostki_wg_rodzaju", {}).get(eff.get("event_type"), "karetka")
+
+
+def required_skills(labels, cfg=None):
+    """Umiejętności z tabeli rodzaj/sprzęt -> umiejętności, NIEZALEŻNIE od wybranego scenariusza
+    (potrzebne do policzenia ETA wolontariusza, zanim wiadomo, czy scenariusz użyje wolontariuszy)."""
+    cfg = cfg or load_rules()
+    eff, _ = effective_labels(labels, cfg)
+    out = []
+    for s in cfg["umiejetnosci_wg_rodzaju"].get(eff.get("event_type"), []) + cfg["umiejetnosci_wg_sprzetu"].get(eff.get("equipment_needed"), []):
+        if s not in out:
+            out.append(s)
+    return out
 
 
 # ---------------------------------------------------------------- główna funkcja
@@ -170,6 +203,11 @@ def evaluate(labels, eta=None, current_priority=None, cfg=None):
         scenario = 3
     elif kind in sc["tylko_wolontariusze"]["rodzaje"] and _match(sc["tylko_wolontariusze"]["wymaga"], eff):
         scenario = 1
+    if scenario != 2 and not blocked and gap and gap["gap_min"] > 0 and _match(sc["most_do_sluzb"]["wymaga"], eff):
+        if eta.get("volunteer_min") is None:
+            reasons.append("scenariusz 2 odpada: brak wolnego wolontariusza z wymaganymi umiejętnościami w zasięgu")
+        else:
+            reasons.append(f"scenariusz 2 odpada: wolontariusz ({eta['volunteer_min']:g} min) nie dotrze przed służbami ({eta['services_min']:g} min)")
     reasons.append(f"scenariusz {scenario} ({SCENARIO_NAMES[scenario]})")
 
     # 4. umiejętności, liczba wolontariuszy i jednostek
@@ -178,8 +216,7 @@ def evaluate(labels, eta=None, current_priority=None, cfg=None):
         for s in cfg["umiejetnosci_wg_rodzaju"].get(kind, []) + cfg["umiejetnosci_wg_sprzetu"].get(eff.get("equipment_needed"), []):
             if s not in skills:
                 skills.append(s)
-        n = sc[SCENARIO_NAMES[scenario]]["wolontariusze"]
-        volunteers = n[0] if isinstance(n, list) else n
+        volunteers = _volunteers_count(sc[SCENARIO_NAMES[scenario]]["wolontariusze"], eff.get("injured_people"))
     units_by_type = {}
     if scenario in (2, 4):
         for r in cfg["jednostki"]:

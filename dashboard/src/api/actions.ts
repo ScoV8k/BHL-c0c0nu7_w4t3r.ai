@@ -1,33 +1,8 @@
 // Zapis przez API (jedna ścieżka zapisu dla dashboardu i agenta). Zgoda człowieka: approved_by = operator.
 import type { Incident, Labels } from "@/data/incidents"
 import { api } from "@/api/client"
-import type { Evaluation } from "@/sim/rules"
 
 const OPERATOR = "operator"
-
-export type EvalResult = {
-  priority: string
-  scenario: number
-  gap: unknown
-  reasons: string[]
-  skills_required: string[]
-  volunteers_needed: number
-  units_needed: number
-}
-
-// Wynik zastępczego silnika reguł (dashboard/src/sim/rules.ts) w kształcie, jaki przyjmuje POST /evaluate.
-// Ilu wolontariuszy i jednostek: wartości robocze wg scenariusza (1 i 2: jeden, 3: trzech, 4: tylko służby).
-export function toResult(e: Evaluation): EvalResult {
-  return {
-    priority: e.priority,
-    scenario: e.scenario,
-    gap: e.gap ? { unit: e.gap.unit.toLowerCase(), eta_min: e.gap.etaMin, window_min: e.gap.windowMin } : null,
-    reasons: e.reasons,
-    skills_required: e.skillsRequired,
-    volunteers_needed: { 1: 1, 2: 1, 3: 3, 4: 0 }[e.scenario],
-    units_needed: e.scenario === 2 || e.scenario === 4 ? 1 : 0,
-  }
-}
 
 export const actions = {
   // PATCH z wersją: nieaktualna wersja = 409 (ktoś zmienił zgłoszenie w międzyczasie).
@@ -56,8 +31,12 @@ export const actions = {
     body: {
       summary: string
       fields?: Record<string, unknown>
-      labels?: Partial<Labels>
-      result: EvalResult
+      labels?: Partial<Labels> & Record<string, { value: unknown; confidence: number }>
     },
+    // Bez `result`: backend geokoduje adres, liczy ETA i reguły, a w scenariuszach 1-3 sam powiadamia wolontariuszy.
   ) => api.post<{ version: number }>(`/incidents/${id}/evaluate`, { ...body, actor: "symulator" }),
+  // Przeliczenie reguł na zapisanych etykietach (po poprawce operatora albo zmianie obciążenia floty).
+  reevaluate: (id: number) => api.post(`/incidents/${id}/reevaluate?actor=${OPERATOR}`, {}),
+  // "Zwiększ obciążenie" (scena C): backend zajmuje wolne karetki na czas symulacji; reset zwalnia tylko te.
+  load: (action: "increase" | "reset") => api.post("/simulation/load", { action, type: "karetka", actor: OPERATOR }),
 }

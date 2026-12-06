@@ -18,7 +18,8 @@ AUDIT_ACTION = {"patch_incident": "update_incident_field", "dispatch": "dispatch
                 "cancel": "cancel_incident", "patch_unit": "edit_dispatch", "evaluate": "evaluate_incident",
                 "pause": "set_volunteers_paused", "notify": "notify_volunteers", "ingest": "ingest_transcript",
                 "patch_volunteer": "update_volunteer_profile", "consent": "record_consent",
-                "activate": "activate_volunteer", "start": "start_assignment", "sms_inbound": "handle_sms"}
+                "activate": "activate_volunteer", "start": "start_assignment", "sms_inbound": "handle_sms",
+                "reevaluate": "run_rules", "simulation_load": "set_load"}
 MAX_ARG_CHARS = 500
 
 
@@ -135,6 +136,13 @@ class EvaluateIn(BaseModel):
     actor: str = "ai"
 
 
+class LoadIn(BaseModel):
+    action: str                               # increase | reset
+    type: str = "karetka"
+    busy_min: float = 25
+    actor: str = "operator"
+
+
 class PatchIn(BaseModel):
     field: str = Field(alias="pole")
     value: Any = Field(alias="wartosc")
@@ -213,7 +221,18 @@ def llm_input(incident_id: int):
 
 @app.post("/incidents/{incident_id}/evaluate")
 def evaluate(incident_id: int, b: EvaluateIn, p: Principal = Depends(auth.principal)):
-    return repo.evaluate_incident(incident_id, b.summary, b.fields, b.labels, b.result, p.actor(b.actor))
+    """Z `result`: zapisuje gotowy wynik (kompatybilność). Bez `result`, ale z etykietami: backend sam liczy ETA,
+    uruchamia silnik reguł i (scenariusze 1-3) powiadamia wolontariuszy. Odpowiedź ma wtedy też `rules` i `notified`."""
+    actor = p.actor(b.actor)
+    if b.result is None and b.labels:
+        return repo.evaluate_with_rules(incident_id, b.summary, b.fields, b.labels, actor)
+    return repo.evaluate_incident(incident_id, b.summary, b.fields, b.labels, b.result, actor)
+
+
+@app.post("/incidents/{incident_id}/reevaluate")
+def reevaluate(incident_id: int, actor: str = "agent", p: Principal = Depends(auth.principal)):
+    """Przelicza reguły na zapisanych etykietach (np. po zmianie obciążenia floty lub poprawce operatora)."""
+    return repo.run_rules(incident_id, p.actor(actor))
 
 
 # ---- zgłoszenia
@@ -269,6 +288,13 @@ def resources():
 def patch_unit(unit_id: int, b: UnitPatchIn, p: Principal = Depends(auth.principal)):
     repo.edit_dispatch(unit_id, p.actor(b.actor), b.status, b.incident_id, b.free_at, b.lat, b.lon, p.approver(b.approved_by))
     return {"ok": True}
+
+
+@app.post("/simulation/load")
+def simulation_load(b: LoadIn, p: Principal = Depends(auth.operator_only)):
+    """Przycisk "zwiększ obciążenie" (scena C): zajmuje wolne jednostki typu `type` na `busy_min` minut (symulacja);
+    action=reset zwalnia tylko sztucznie zajęte. Potem POST /incidents/{id}/reevaluate."""
+    return repo.set_load(b.action, b.type, b.busy_min, p.actor(b.actor))
 
 
 # ---- wolontariusze
@@ -367,11 +393,17 @@ def health():
 @app.websocket("/ws")
 async def ws(sock: WebSocket):
     """Zdarzenia na żywo = nowe wpisy dziennika audytowego (każda zmiana w systemie zostawia wpis).
-    W trybie z tokenami: ?role=operator|agent&token=..."""
-    if auth.ws_principal(sock.query_params) is None:
-        await sock.close(code=4401)
-        return
+    W trybie z tokenami pierwsza wiadomość klienta musi być JSON-em {"role": "operator|agent", "token": "...",
+    "operator": "login"} (5 s). Tokenu nie przyjmujemy w adresie, bo adresy trafiają do logów serwera i proxy."""
     await sock.accept()
+    if not auth.dev_mode():
+        try:
+            hello = await asyncio.wait_for(sock.receive_json(), timeout=5)
+        except Exception:                                       # noqa: BLE001 - brak/zły format/timeout/rozłączenie
+            hello = None
+        if not isinstance(hello, dict) or auth.ws_principal(hello) is None:
+            await sock.close(code=4401)
+            return
     last = await asyncio.to_thread(lambda: max([r["id"] for r in repo.list_audit(1)] or [0]))
     try:
         while True:

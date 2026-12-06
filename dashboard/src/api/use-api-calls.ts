@@ -1,33 +1,41 @@
-// Symulator rozmowy 112 w trybie bazy: fragmenty idą do POST /ingest/transcript, a wynik "potoku AI"
-// (etykiety ze skryptu sceny albo ze słów kluczowych + zastępczy silnik reguł) do POST /evaluate.
+// Symulator rozmowy 112 w trybie bazy: fragmenty idą do POST /ingest/transcript, a "wynik potoku AI"
+// (streszczenie, adres i etykiety ze skryptu sceny albo ze słów kluczowych) do POST /evaluate.
+// Resztę robi backend: geokoder, ETA, silnik reguł i powiadomienie wolontariuszy.
 // Gdy potok AI zespołu (Whisper, LLM, basal-omni) działa, ten symulator nie jest potrzebny.
 import * as React from "react"
 
-import type { Unit } from "@/data/incidents"
-import { actions, toResult } from "@/api/actions"
+import { actions } from "@/api/actions"
 import { stepFromTranscript } from "@/sim/keyword-labels"
-import { evaluate } from "@/sim/rules"
 import { SCENES, type Scene, type SceneStep } from "@/sim/scenes"
 
 const CHUNK_EVERY_MS = 3000
 
+// Oś critical_condition (backend/config/labels.yaml) wyznacza okno krytyczne, od którego backend liczy lukę w pomocy
+// (scenariusz 2). Basal-omni da ją sam; symulator wyprowadza ją z tekstu rozmowy i etykiet.
+function criticalCondition(step: SceneStep, text: string) {
+  const t = text.toLowerCase()
+  const value = !step.labels.critical_time.value
+    ? "none"
+    : /nie oddycha|zatrzyman|reanim/.test(t)
+      ? "cardiac_arrest"
+      : /topi|tonie|tonął/.test(t)
+        ? "drowning"
+        : step.labels.event_type.value === "medical"
+          ? "heart_attack_or_collapse"
+          : "none"
+  return { value, confidence: step.labels.critical_time.confidence }
+}
+
 export function useApiCalls({
-  units,
   onStart,
   onError,
 }: {
-  units: Unit[]
   onStart: (id: number) => void
   onError: (msg: string) => void
 }) {
   // Rozmowy w toku (baza nie ma pojęcia "trwającej rozmowy"): id -> czy wpisywana ręcznie.
   const [active, setActive] = React.useState<Record<number, boolean>>({})
-  const unitsRef = React.useRef(units)
-  React.useEffect(() => {
-    unitsRef.current = units
-  }, [units])
   const transcripts = React.useRef<Record<number, string[]>>({})
-  const scenarios = React.useRef<Record<number, number>>({})
   const queue = React.useRef<Record<number, Promise<unknown>>>({})
   const timers = React.useRef<number[]>([])
   React.useEffect(() => () => timers.current.forEach(clearTimeout), [])
@@ -42,19 +50,12 @@ export function useApiCalls({
   // chunkSent: pierwszy fragment poszedł już przy zakładaniu zgłoszenia.
   const applyStep = async (id: number, step: SceneStep, chunkSent = false) => {
     if (!chunkSent) await actions.ingest(step.chunk, id)
-    const e = evaluate(step.labels, unitsRef.current)
-    let { version } = await actions.evaluate(id, {
+    const { version } = await actions.evaluate(id, {
       summary: step.summary,
       fields: step.location ? { address: step.location.address } : {},
-      labels: step.labels,
-      result: toResult(e),
+      labels: { ...step.labels, critical_condition: criticalCondition(step, `${step.summary} ${step.chunk}`) },
     })
-    scenarios.current[id] = e.scenario
-    // Geokodowanie i krótki opis: zwykłe pola (PATCH ze źródłem ai).
-    if (step.location) {
-      version = (await actions.patchAt(id, version, "lat", step.location.lat)).version
-      version = (await actions.patchAt(id, version, "lon", step.location.lon)).version
-    }
+    // Krótki opis do tabeli: zwykłe pole (PATCH ze źródłem ai).
     if (step.short) await actions.patchAt(id, version, "short", step.short)
   }
 
@@ -64,11 +65,7 @@ export function useApiCalls({
       delete n[id]
       return n
     })
-    // Koniec rozmowy: dobór wolontariuszy po stronie backendu (filtr twardy + ranking). Scenariusz 4 odrzuci.
-    enqueue(id, async () => {
-      if (scenarios.current[id] === 4) return // tylko służby: bez wolontariuszy
-      await actions.notify(id, "agent")
-    })
+    // Wolontariuszy backend powiadamia sam po ocenie (scenariusze 1-3); kolejnego operator wzywa z panelu.
   }
 
   const start = async (sceneId: Scene["id"]) => {
