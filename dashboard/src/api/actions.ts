@@ -45,16 +45,18 @@ export const actions = {
   // Zmockowana rozmowa SMS z nowym wolontariuszem: rejestracja, quiz, zadanie (TAK, KONIEC).
   simVolunteer: (task = true) => api.post<SimJob>("/simulation/volunteer", { task }),
   simJob: (id: string) => api.get<SimJob>(`/simulation/jobs/${id}`),
+  // Potok AI na całej rozmowie (LLM + basal / etykiety z LLM), potem reguły. Brak modelu w Ollamie = 503 z komunikatem.
+  analyze: (id: number) => api.post<SimJob>(`/incidents/${id}/analyze`),
 }
 
 export type SimJob = {
   id: string
-  kind: "call" | "volunteer"
+  kind: "call" | "volunteer" | "analyze"
   state: "running" | "done" | "error"
   step: string
   incident_id: number | null
   volunteer_id: number | null
   error: string | null
-  engine: string | null // llm+basal | llm+keywords | keywords (plan B)
+  engine: string | null // ai:basal | ai:llm | keywords (plan B, tylko BHL_SIM_AI=fallback)
   audio?: string
 }

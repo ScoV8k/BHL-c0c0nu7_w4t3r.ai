@@ -9,7 +9,8 @@ export default defineConfig({
   // Backend (FastAPI, uvicorn na :8000) nie ma CORS, więc dashboard woła go przez /api na tym samym porcie.
   server: {
     proxy: {
-      '/api': { target: 'http://localhost:8000', rewrite: (p) => p.replace(/^\/api/, ''), ws: true },
+      // BHL_API_URL: inny adres backendu (np. drugi backend testowy na innym porcie)
+      '/api': { target: process.env.BHL_API_URL ?? 'http://localhost:8000', rewrite: (p) => p.replace(/^\/api/, ''), ws: true },
     },
   },
   resolve: {

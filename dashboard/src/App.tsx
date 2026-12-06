@@ -419,7 +419,12 @@ export default function App() {
                       : vol.notify(selected.id)
                   }
                   onSay={(text) => (live ? apiCalls.say(selected.id, text) : sim.say(selected.id, text))}
-                  onHangUp={() => (live ? apiCalls.hangUp(selected.id) : sim.hangUp(selected.id))}
+                  onHangUp={() => {
+                    if (!live) return sim.hangUp(selected.id)
+                    // rozmowa wpisywana ręcznie: koniec rozmowy = ocena przez modele w backendzie
+                    if (apiCalls.active[selected.id]) void simJobs.startAnalyze(selected.id)
+                    apiCalls.hangUp(selected.id)
+                  }}
                   onClose={() => setSelectedId(null)}
                 />
               </aside>

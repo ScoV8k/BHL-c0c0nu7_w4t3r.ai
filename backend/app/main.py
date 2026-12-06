@@ -12,7 +12,8 @@ from . import auth, db, repo, simulation
 from .auth import Principal
 
 # Błędy domenowe -> kod HTTP. ApprovalRequired przed RuleViolation (podklasa).
-ERROR_STATUS = [(repo.NotFound, 404), (repo.ApprovalRequired, 403), (repo.RuleViolation, 422), (repo.Conflict, 409)]
+ERROR_STATUS = [(repo.NotFound, 404), (repo.ApprovalRequired, 403), (repo.RuleViolation, 422), (repo.Conflict, 409),
+                (simulation.ModelUnavailable, 503)]          # brak modelu w Ollamie: komunikat dla dyspozytora
 # nazwa funkcji endpointu -> nazwa operacji w audycie (jak w repo)
 AUDIT_ACTION = {"patch_incident": "update_incident_field", "dispatch": "dispatch_units", "close": "close_incident",
                 "cancel": "cancel_incident", "patch_unit": "edit_dispatch", "evaluate": "evaluate_incident",
@@ -320,6 +321,13 @@ def simulation_call(b: SimCallIn):
 def simulation_volunteer(b: SimVolunteerIn):
     """Przycisk "Rozmowa z wolontariuszem": zmockowana rejestracja SMS i jedno zadanie (w tle). Zwraca zadanie."""
     return simulation.start_volunteer(b.task)
+
+
+@app.post("/incidents/{incident_id}/analyze", dependencies=[Depends(auth.operator_only)])
+def analyze(incident_id: int):
+    """Potok AI (LLM czyszczący + basal-omni albo etykiety z LLM) na całej rozmowie, potem reguły (w tle).
+    Brak modelu w Ollamie: 503 z komunikatem. Stan: GET /simulation/jobs/{id}."""
+    return simulation.start_analyze(incident_id)
 
 
 @app.get("/simulation/jobs/{job_id}", dependencies=[Depends(auth.principal)])

@@ -3,17 +3,19 @@
 import * as React from "react"
 
 import { actions, type SimJob } from "@/api/actions"
+import { ApiError } from "@/api/client"
 
 const POLL_MS = 1000
-const ENGINE: Record<string, string> = {
-  "llm+basal": "LLM + basal-omni",
-  "llm+keywords": "LLM + etykiety ze słów kluczowych",
-  keywords: "plan B: słowa kluczowe (brak Ollamy)",
+export const ENGINE: Record<string, string> = {
+  "ai:basal": "LLM + basal-omni",
+  "ai:llm": "LLM (etykiety też z LLM, do sprawdzenia)",
+  keywords: "PLAN B: słowa kluczowe, nie model",
 }
 
 export function describeJob(j: SimJob) {
-  const what = j.kind === "call" ? `Nagranie ${j.audio ?? ""}` : "Rozmowa z wolontariuszem"
-  if (j.state === "error") return `${what}: błąd (${j.error})`
+  const what =
+    j.kind === "call" ? `Nagranie ${j.audio ?? ""}` : j.kind === "analyze" ? `Analiza #${j.incident_id}` : "Rozmowa z wolontariuszem"
+  if (j.state === "error") return `${what}: ${j.error}`
   const engine = j.engine ? ` · ${ENGINE[j.engine] ?? j.engine}` : ""
   return `${what}: ${j.step}${engine}`
 }
@@ -45,7 +47,7 @@ export function useSimJobs({
         setJob(j)
         await cb.current.refresh()
         // Zgłoszenie pokazujemy tylko przy rozmowie; wolontariusz może dostać zadanie, ale zostajemy przy jego SMS-ach.
-        if (j.kind === "call" && j.incident_id != null && seen.current.incident !== j.incident_id) {
+        if (j.kind !== "volunteer" && j.incident_id != null && seen.current.incident !== j.incident_id) {
           seen.current.incident = j.incident_id
           cb.current.onIncident(j.incident_id)
         }
@@ -73,6 +75,8 @@ export function useSimJobs({
         setJob(j)
         follow(j.id)
       } catch (e) {
+        // 503 = brak modelu w Ollamie: komunikat z backendu mówi, co uruchomić
+        if (e instanceof ApiError && e.status === 503) return cb.current.onError(`Brak modelu: ${e.message}`)
         cb.current.onError(`Symulacja: ${e instanceof Error ? e.message : String(e)}`)
       }
     },
@@ -84,5 +88,6 @@ export function useSimJobs({
     running: job?.state === "running",
     startCall: (audio?: string) => start(() => actions.simCall(audio)),
     startVolunteer: () => start(() => actions.simVolunteer(true)),
+    startAnalyze: (id: number) => start(() => actions.analyze(id)),
   }
 }

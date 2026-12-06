@@ -72,6 +72,17 @@ export type DetailsActions = {
 }
 
 
+// Skąd jest ocena: autor pola "kind" to aktor zapisu w backendzie (simulation.py: ai:basal, ai:llm, keywords;
+// skrypty scen: symulator, dane demo: seed). Panel nie może podpisać heurystyki ani skryptu jako modelu.
+function engineOf(i: Incident): { summary: string; labels: string; warn?: boolean } {
+  const who = i.kind.source === "ai" ? i.kind.author : ""
+  if (who === "ai:llm") return { summary: "LLM", labels: "LLM, bez basal-omni · do sprawdzenia", warn: true }
+  if (who === "keywords") return { summary: "plan B: pierwsze zdania", labels: "plan B: słowa kluczowe, nie model", warn: true }
+  if (who === "symulator") return { summary: "skrypt demo", labels: "skrypt demo, nie model", warn: true }
+  if (who === "seed") return { summary: "dane demo", labels: "dane demo" }
+  return { summary: "LLM", labels: "basal-omni" }
+}
+
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return (
     <h3 className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{children}</h3>
@@ -374,6 +385,7 @@ export function IncidentDetails({
   const scenario = incident.scenario.value
   const finished = incident.status === "zakonczone" || incident.status === "anulowane"
   const summaryFlash = useFlash(incident.summary)
+  const engine = engineOf(incident)
   // Bez oceny AI pole ze źródłem "ai" ma tylko wartość domyślną: nie pokazujemy jej jako wybranej.
   const pending = (f: Field<unknown>) => !!incident.awaitingAi && f.source !== "operator"
 
@@ -395,7 +407,7 @@ export function IncidentDetails({
         <LiveTranscript incident={incident} onSay={incident.manual ? onSay : undefined} onHangUp={onHangUp} />
       )}
       <section className="flex flex-col gap-1">
-        <SectionLabel>Streszczenie (LLM)</SectionLabel>
+        <SectionLabel>Streszczenie ({engine.summary})</SectionLabel>
         <p className={cn("-mx-1 px-1 text-sm leading-relaxed", summaryFlash && "value-flash")}>{incident.summary}</p>
         {!incident.callActive && incident.transcript.length > 0 && (
           // Po rozmowie transkrypcja zostaje jako zapis (transcript_chunks).
@@ -440,7 +452,9 @@ export function IncidentDetails({
 
       <section className="flex flex-col gap-2">
         <div className="flex items-baseline justify-between gap-2">
-          <SectionLabel>Etykiety (basal-omni)</SectionLabel>
+          <SectionLabel>
+            <span className={cn(engine.warn && "text-amber-700 dark:text-amber-400")}>Etykiety ({engine.labels})</span>
+          </SectionLabel>
           <span className="text-[10px] text-muted-foreground">
             {incident.callActive ? "poprawki po rozmowie" : "kliknij wartość, by poprawić"}
           </span>

@@ -43,7 +43,7 @@ export function DemoControls({
           title={
             audioFiles.length === 0
               ? "Brak nagrań w data/audio (python data/scripts/make_demo_audio.py)"
-              : "Losowe nagranie rozmowy 112: Whisper -> LLM czyszczący / basal-omni (plan B: słowa kluczowe) -> reguły -> wolontariusze"
+              : "Losowe nagranie rozmowy 112: Whisper -> LLM czyszczący + basal-omni (Ollama) -> reguły -> wolontariusze. Bez modelu w Ollamie: komunikat o błędzie."
           }
         >
           {busy ? <LoaderIcon className="animate-spin" /> : <PhoneCallIcon />} Nowe zgłoszenie

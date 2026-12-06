@@ -34,4 +34,5 @@ def test_short_street_without_number_is_not_an_address():
 
 def test_unknown_text_has_low_confidence():
     lab = fallback.evaluate("Coś się stało.", STREETS)["labels"]
-    assert lab["event_type"] == {"value": "other", "confidence": 0.4}
+    assert lab["event_type"] == {"value": "other", "confidence": fallback.MISS}
+    assert all(x["confidence"] < 0.6 for x in lab.values())       # to nie model: wszystko do sprawdzenia

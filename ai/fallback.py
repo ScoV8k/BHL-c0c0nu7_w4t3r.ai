@@ -2,7 +2,8 @@
 
 Ten sam pomysł co dashboard/src/sim/keyword-labels.ts, ale po stronie backendu, żeby demo „Nowe zgłoszenie”
 przeszło cały workflow (ingest -> ocena -> reguły -> wolontariusze) także na laptopie bez modeli.
-Pewność etykiet: 0.9 przy trafieniu słowa kluczowego, niższa dla wartości domyślnej (widać „do sprawdzenia”).
+Włączany tylko jawnie (BHL_SIM_AI=fallback). Zapis z aktorem "keywords", żeby audyt i panel nie udawały modelu.
+Pewność etykiet zawsze < 0.6 (0.55 przy trafieniu, 0.3 bez): reguły liczą zachowawczo, operator widzi „do sprawdzenia”.
 Wynik ma ten sam kształt co ai.backend_io.evaluate_payload: {summary, fields, labels}.
 """
 import re
@@ -60,8 +61,11 @@ def _has(pattern: str, t: str) -> bool:
 _NEGATED = re.compile(r"\b(gazu|dymu|ognia|pradu)\s+nie\s+(czuj|widz|ma)\w*|\bnie\s+(czuj|widz|ma)\w*\s+(gazu|dymu|ognia)")
 
 
-def _label(value, hit: bool, low: float = 0.65) -> dict:
-    return {"value": value, "confidence": 0.9 if hit else low}
+HIT, MISS = 0.55, 0.3      # zawsze poniżej progu 0.6: to nie model, każda etykieta jest "do sprawdzenia"
+
+
+def _label(value, hit: bool, low: float = MISS) -> dict:
+    return {"value": value, "confidence": HIT if hit else MISS}
 
 
 def _number_after(t: str, pos: int) -> Optional[int]:

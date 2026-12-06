@@ -150,19 +150,24 @@
 
 ## Demo workflow z dashboardu (branch feature/demo-workflow)
 - **„Nowe zgłoszenie” = nagranie przez cały workflow w backendzie**: `POST /simulation/call` losuje plik z `data/audio`, Whisper
-  (faster-whisper, model `BHL_WHISPER_MODEL`, domyślnie small, CPU int8) oddaje segmenty na bieżąco, każdy idzie jako fragment
-  (`repo.ingest_transcript`), potem potok AI i `evaluate_with_rules` (geokoder, ETA, reguły, wolontariusze). Zadanie w wątku w tle,
-  stan w `GET /simulation/jobs/{id}`; dashboard odpytuje go co sekundę. Rozmowa wpisywana ręcznie i sceny skryptowe zostały w menu.
-- **Plan B potoku AI** (`ai/fallback.py`): gdy Ollama albo basal-omni nie działa, streszczenie, adres i etykiety (11 osi) liczymy ze
-  słów kluczowych, z niską pewnością dla wartości domyślnych. Dashboard mówi wprost, który silnik zadziałał
-  („plan B: słowa kluczowe”). `BHL_SIM_AI=inline|fallback|worker`; przy `worker` symulacja robi tylko Whispera, a ocenę `ai.worker`
-  (nie uruchamiać workera razem z `inline`, bo zgłoszenie zostanie ocenione dwa razy). basal włączamy przez `BASAL_URL`
-  (domyślny port basala 8000 koliduje z API).
-- **Nagrania demo**: `data/scripts/make_demo_audio.py` czyta linie D:/Z: z `rozmowy_testowe.txt` systemowym TTS (Windows: polski głos
-  Paulina, macOS: `say -v Zosia`). Prawdziwe nagrania zespołu o tych samych nazwach mają pierwszeństwo (skrypt ich nie nadpisuje).
-- **Rozmowa z wolontariuszem to mock** (`POST /simulation/volunteer`): backend nie prowadzi quizu SMS, więc pytania i odpowiedzi są
-  skryptem (te same pytania co `dashboard/src/sms/quiz.ts`), a profil zapisuje się przez `update_volunteer_profile`, zgodę i aktywację.
-  START, TAK i KONIEC idą przez prawdziwe `repo.handle_sms`, więc przydział, zamknięcie zgłoszenia i audyt liczy backend.
-  Odpowiedzi quizu są dobrane do zadania (wymagane umiejętności), a wolontariusz mieszka ok. 1 km od zgłoszenia.
-- Wolontariusze z seeda mają gotowy profil z quizu (odpowiedzi, rejon, ograniczenia), żeby kolumna „Rejon” i profil nie były puste.
-- `requirements.txt`: `uvicorn[standard]` zamiast `uvicorn` (bez biblioteki websocket `/ws` zwraca 404 i dashboard nie odświeża się sam).
+  (faster-whisper, `BHL_WHISPER_MODEL`, domyślnie small, CPU int8) oddaje segmenty na bieżąco jako fragmenty rozmowy, potem potok AI
+  i `evaluate_with_rules` (geokoder, ETA, reguły, wolontariusze). Zadanie w wątku w tle, stan w `GET /simulation/jobs/{id}`.
+- **Najpierw modele, bez cichego zastępstwa.** Przed startem backend sprawdza w Ollamie (`/api/tags`), czy jest `CLEANER_MODEL`
+  (`ai/health.py`). Brak serwera albo modelu = HTTP 503 z komunikatem („Uruchom: ollama pull …”), Whisper nawet nie rusza.
+  Gdy model zniknie w trakcie, zgłoszenie zostaje „czeka na ocenę AI”, a zadanie kończy się błędem z tym samym komunikatem.
+- **Etykiety**: basal-omni, gdy ustawiony `BASAL_URL` (domyślny port basala 8000 koliduje z API). Bez basala ten sam LLM
+  z wymuszonym JSON-em (`ai.basal.OllamaLabels` → `basal.classify._ollama`), jak przewiduje CLAUDE.md; pewność 0.5, więc reguły liczą
+  zachowawczo, a operator widzi „do sprawdzenia”. Aktor zapisu mówi, skąd ocena: `ai:basal`, `ai:llm`, `keywords`; panel pokazuje to
+  w nagłówkach (żaden skrypt ani heurystyka nie jest podpisana jako basal-omni).
+- **Rozmowa wpisywana ręcznie** też idzie przez modele: dashboard zapisuje tylko fragmenty, a „Zakończ rozmowę” woła
+  `POST /incidents/{id}/analyze` (wcześniej etykiety liczyła przeglądarka ze słów kluczowych). Sceny skryptowe A/B/C zostają jako
+  jawna symulacja (aktor `symulator`, w panelu „skrypt demo, nie model”).
+- **Plan B tylko jawnie**: `BHL_SIM_AI=fallback` → przy braku modelu `ai/fallback.py` (słowa kluczowe), aktor `keywords`, wszystkie
+  pewności < 0.6. `BHL_SIM_AI=worker` → tylko Whisper, ocenę robi `ai.worker` (nie łączyć z trybem domyślnym).
+- **Nagrania demo**: `data/scripts/make_demo_audio.py` czyta linie D:/Z: z `rozmowy_testowe.txt` systemowym TTS (Windows: Paulina,
+  macOS: `say -v Zosia`). Prawdziwe nagrania zespołu o tych samych nazwach mają pierwszeństwo.
+- **Rozmowa z wolontariuszem** (`POST /simulation/volunteer`): quiz to skrypt jednej z 4 gotowych person (backend nie prowadzi quizu SMS),
+  pozycja = środek dzielnicy z odpowiedzi otwartej. Zadanie dostaje tylko wtedy, gdy przechodzi normalny filtr `repo.find_volunteers`
+  (zasięg, umiejętności, wolny); inaczej kończy na rejestracji i mówi dlaczego. START, TAK i KONIEC idą przez prawdziwe `repo.handle_sms`.
+- Wolontariusze z seeda mają gotowy profil z quizu (odpowiedzi, rejon, ograniczenia).
+- `requirements.txt`: `uvicorn[standard]` (bez biblioteki websocket `/ws` zwraca 404). `vite.config.ts`: `BHL_API_URL` zmienia adres backendu.
