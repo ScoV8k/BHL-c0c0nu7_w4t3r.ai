@@ -4,3 +4,4 @@ faster-whisper
 httpx
 pytest
 av>=14,<17
+pyyaml

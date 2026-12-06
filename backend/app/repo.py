@@ -11,7 +11,8 @@ Reguły wymuszane tutaj (nie w modelu):
 
 Każda funkcja przyjmuje opcjonalne `c` (otwarte połączenie), żeby dało się je składać w jedną transakcję.
 """
-import contextlib, json, math
+import contextlib, functools, json, math, pathlib
+import yaml
 from datetime import datetime, timedelta, timezone
 from . import db
 
@@ -599,10 +600,25 @@ def _volunteer_gate(inc):
     return None
 
 
+@functools.lru_cache(maxsize=None)
+def _sms_config():
+    with open(pathlib.Path(__file__).resolve().parents[1] / "config" / "sms_warnings.yaml", encoding="utf-8") as f:
+        return yaml.safe_load(f)
+
+
+def _kind(inc):
+    f = _j(inc["fields"], {}).get("kind")
+    return f["value"] if f else None
+
+
 def _task_sms(inc):
+    """SMS z zadaniem. Ostrzeżenie zależy od rodzaju zdarzenia (config/sms_warnings.yaml), domyślnie brak."""
+    cfg, kind = _sms_config(), _kind(inc)
+    title = inc["short"] or inc["summary"] or cfg["nazwy_rodzajow"].get(kind) or "pomoc"
     where = inc["address"] or "okolica zgłoszenia"
-    return (f"Zadanie: {inc['short'] or inc['summary'] or 'pomoc'}. Miejsce: {where}. "
-            "Odpisz TAK (przyjmuję) lub NIE. Nie wchodź do wody powyżej kolan.")
+    text = f"Zadanie: {title}. Miejsce: {where}. Odpisz TAK (przyjmuję) lub NIE."
+    warning = (cfg.get("ostrzezenia") or {}).get(kind)
+    return f"{text} {warning}" if warning else text
 
 
 def notify_volunteers(incident_id, volunteer_ids, actor, c=None):

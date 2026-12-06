@@ -339,3 +339,30 @@ def test_victims_accepts_zero_but_null_means_unknown(empty_db):
     for bad in ("7", 0, "10+"):
         with pytest.raises(repo.RuleViolation):
             repo.update_field(iid, "victims", bad, "operator", repo.get_incident(iid)["version"], "a")
+
+
+# ---- SMS zadania zależny od rodzaju zdarzenia
+def _sms_for(kind=None, summary=None, **plain):
+    iid = repo.create_incident(**plain)
+    if kind or summary:
+        labels = {"rodzaj_zdarzenia": {"value": kind, "confidence": 0.9}} if kind else None
+        repo.evaluate_incident(iid, summary, None, labels)
+    with db.conn() as c:
+        return repo._task_sms(repo._raw_incident(c, iid))
+
+
+def test_task_sms_warning_depends_on_kind(empty_db):
+    med = _sms_for("medyczne", short="Zasłabnięcie", address="Długa 12")
+    flood = _sms_for("skutki_zywiolu", short="Zalana piwnica", address="Okopowa 3")
+    other = _sms_for("pomoc_codzienna", short="Brak wody pitnej")
+    assert "wody" not in med and "przy poszkodowanym" in med
+    assert "wody powyżej kolan" in flood
+    assert "kolan" not in other and other.endswith("lub NIE.")
+    assert "kolan" not in _sms_for(None, short="Coś")                  # bez rodzaju: brak ostrzeżenia
+
+
+def test_task_sms_title_falls_back_short_summary_kind_name(empty_db):
+    assert "Zadanie: Zalana piwnica." in _sms_for("skutki_zywiolu", short="Zalana piwnica")
+    assert "Zadanie: Senior zasłabł." in _sms_for("medyczne", summary="Senior zasłabł.")
+    assert "Zadanie: pomoc medyczna." in _sms_for("medyczne")
+    assert "Zadanie: pomoc." in _sms_for(None)
