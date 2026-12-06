@@ -4,7 +4,7 @@ Moduł `basal/classify.py` dostaje tekst zgłoszenia 112 (zwykle po polsku) i zw
 z pewnością i prawdopodobieństwami. To krok "basal-omni" z dokumentu architektury
 (`ai/Architektura systemu ... .pdf`): po LLM-ie czyszczącym, przed silnikiem reguł.
 
-Z potokiem (LLM czyszczący) łączy go adapter `ai.basal.BasalOmni`, który tłumaczy osie i wartości na nazwy z backendu (`rodzaj_zdarzenia`, `medyczne`…), zob. [ai/README.md](../ai/README.md#przekazanie-do-basal-omni-basalpy).
+Z potokiem (LLM czyszczący) łączy go adapter `ai.basal.BasalOmni`, który przekazuje osie i wartości bez zmian (backend używa tych samych angielskich nazw), zob. [ai/README.md](../ai/README.md#przekazanie-do-basal-omni-basalpy).
 
 Moduł **tylko opisuje** zdarzenie. Priorytet, scenariusz, próg "do sprawdzenia" (pewność < 0,6)
 i dobór wolontariuszy liczy silnik reguł (osoba C), nie ten moduł i nie model.
@@ -44,8 +44,7 @@ więc kod projektu nie potrzebuje torch ani mlx.
 
 Osie odpowiadają tabeli z PDF (`rodzaj_zdarzenia`, `zagrozenie_zycia`, `czas_krytyczny`, `poszkodowani`,
 `bezpieczne_dla_wolontariusza`, `potrzebne_rece`), ale klucze i wartości są po angielsku.
-**YAML reguł z PDF używa nazw polskich** (`rodzaj_medyczne`, `poszkodowani_2_5`...), więc silnik reguł
-musi używać nazw z tej tabeli albo je mapować.
+Backend (`backend/config/labels.yaml`) i silnik reguł używają tych samych angielskich nazw, więc nic nie trzeba mapować.
 
 ## Format wyniku
 ```json

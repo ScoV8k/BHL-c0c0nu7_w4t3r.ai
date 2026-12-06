@@ -3,8 +3,9 @@
 Klasyfikator jest w `basal/classify.py` (serwer basal-serve przez HTTP). Tu jest interfejs
 `Classifier` i adapter `BasalOmni`, który:
 - wysyła do basala oczyszczony tekst (`BasalInput.text`), nie surową transkrypcję,
-- tłumaczy angielskie osie i wartości basala na nazwy z backendu i reguł
-  (`backend/app/repo.py`: LABEL_AXES, KINDS), bo backend odrzuca nieznane osie.
+- przekazuje osie i wartości basala bez zmian: to te same angielskie nazwy co w backendzie
+  i regułach (`backend/config/labels.yaml`, `repo.py`: LABEL_AXES, KINDS). Backend odrzuca
+  nieznane osie i wartości (422), więc niczego tu nie tłumaczymy.
 
 Podłączenie: Pipeline(classifier=BasalOmni()).
 """
@@ -27,31 +28,17 @@ class NullClassifier:
         return {}
 
 
-# oś basala -> (oś backendu, mapa wartości; None = wartość bez zmian)
-AXES: dict[str, tuple[str, Optional[dict]]] = {
-    "event_type": ("rodzaj_zdarzenia", {
-        "medical": "medyczne", "accident": "wypadek", "fire": "pozar", "missing_person": "zaginiecie",
-        "aftermath_of_natural_disaster": "skutki_zywiolu", "daily_help": "pomoc_codzienna", "other": "inne",
-    }),
-    "life_danger": ("zagrozenie_zycia", None),
-    "critical_time": ("czas_krytyczny", None),
-    "injured_people": ("poszkodowani", None),  # już "0" | "1" | "2-5" | "6+"
-    "safe_for_volunteers": ("bezpieczne_dla_wolontariusza", None),
-    "hands_demand": ("potrzebne_rece", {"low": "mało", "high": "dużo"}),  # wartości jak w backend/seed.py
-}
-
-
 def to_backend_labels(raw: dict) -> dict[str, Label]:
-    """{"event_type": {value, confidence, probabilities}, ...} -> {"rodzaj_zdarzenia": Label, ...}."""
+    """{"event_type": {value, confidence, probabilities}, ...} -> {"event_type": Label, ...}, nazwy bez zmian."""
+    from basal.classify import QUESTIONS
+
     out: dict[str, Label] = {}
     for axis, lab in raw.items():
-        if axis not in AXES:
+        if axis not in QUESTIONS:
             log.warning("basal: nieznana oś %s, pomijam", axis)
             continue
-        name, values = AXES[axis]
-        tr = (lambda v: values.get(v, v)) if values else (lambda v: v)
-        probs = {str(tr(k)): float(p) for k, p in (lab.get("probabilities") or {}).items()}
-        out[name] = Label(value=tr(lab["value"]), confidence=lab["confidence"], probabilities=probs)
+        probs = {str(k): float(p) for k, p in (lab.get("probabilities") or {}).items()}
+        out[axis] = Label(value=lab["value"], confidence=lab["confidence"], probabilities=probs)
     return out
 
 
