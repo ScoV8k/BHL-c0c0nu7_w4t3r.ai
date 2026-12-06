@@ -24,7 +24,7 @@ def test_pipeline_flow_ingest_to_evaluate_to_patch(client):
     client.post("/ingest/transcript", json={"text": "Okopowa 3.", "incident_id": iid})
     assert client.get(f"/incidents/{iid}/llm_input").json()["transcript"] == "Woda w piwnicy. Okopowa 3."
     ev = {"summary": "Woda w piwnicy.", "fields": {"address": "Okopowa 3", "victims": "1"},
-          "labels": {"rodzaj_zdarzenia": {"value": "skutki_zywiolu", "confidence": 0.9}},
+          "labels": {"event_type": {"value": "aftermath_of_natural_disaster", "confidence": 0.9}},
           "result": {"priority": "P3", "scenario": 1, "volunteers_needed": 1, "skills_required": [], "reasons": ["x"]}}
     assert client.post(f"/incidents/{iid}/evaluate", json=ev).status_code == 200
     inc = client.get(f"/incidents/{iid}").json()
@@ -72,3 +72,62 @@ def test_websocket_streams_new_audit_rows(client):
     with client.websocket_connect("/ws") as ws:
         client.post("/audit", json={"actor": "agent", "action": "ping_ws"})
         assert ws.receive_json()["action"] == "ping_ws"
+
+
+# ---- pętla wygaszania braku odpowiedzi
+def test_expire_loop_is_off_in_tests_by_default(client):
+    from backend.app.main import app
+    with client:                                   # uruchamia lifespan
+        assert app.state.expire_task is None
+
+
+def test_expire_loop_runs_and_stops_with_app(seeded_db, monkeypatch):
+    import time
+    from fastapi.testclient import TestClient
+    from backend.app import repo
+    from backend.app.main import app
+    calls = []
+    monkeypatch.setenv("BHL_EXPIRE_LOOP", "1")
+    monkeypatch.setenv("BHL_EXPIRE_INTERVAL", "0.05")
+    monkeypatch.setattr(repo, "expire_unanswered", lambda: calls.append(1) or [])
+    with TestClient(app) as c:
+        task = app.state.expire_task
+        assert task is not None and not task.done()
+        deadline = time.time() + 3
+        while len(calls) < 2 and time.time() < deadline:
+            time.sleep(0.05)
+        assert len(calls) >= 2                     # działa cyklicznie
+        assert c.get("/resources").status_code == 200
+    assert task.done() and task.cancelled()         # zatrzymana razem z aplikacją
+    n = len(calls); time.sleep(0.2)
+    assert len(calls) == n
+
+
+def test_expire_loop_survives_errors(seeded_db, monkeypatch):
+    import time
+    from fastapi.testclient import TestClient
+    from backend.app import repo
+    from backend.app.main import app
+    calls = []
+
+    def boom():
+        calls.append(1)
+        raise RuntimeError("x")
+    monkeypatch.setenv("BHL_EXPIRE_LOOP", "1")
+    monkeypatch.setenv("BHL_EXPIRE_INTERVAL", "0.05")
+    monkeypatch.setattr(repo, "expire_unanswered", boom)
+    with TestClient(app):
+        deadline = time.time() + 3
+        while len(calls) < 3 and time.time() < deadline:
+            time.sleep(0.05)
+    assert len(calls) >= 3
+
+
+def test_http_patch_ai_cannot_overwrite_operator_address(client):
+    iid = client.get("/incidents").json()[0]["id"]
+    v = lambda: client.get(f"/incidents/{iid}").json()["version"]
+    assert client.patch(f"/incidents/{iid}", json=PATCH("address", "Okopowa 3", "operator", v())).status_code == 200
+    r = client.patch(f"/incidents/{iid}", json=PATCH("address", "Okopowa 33", "ai", v(), "agent")).json()
+    assert r["applied"] is False and r["suggestion"] is True
+    inc = client.get(f"/incidents/{iid}").json()
+    assert inc["address"] == "Okopowa 3" and inc["suggestions"][-1]["value"] == "Okopowa 33"

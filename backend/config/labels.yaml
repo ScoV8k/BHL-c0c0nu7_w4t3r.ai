@@ -1,0 +1,68 @@
+# Osie etykiet: jedno źródło prawdy dla basal-omni (A), API (repo.LABEL_AXES) i silnika reguł.
+# typ: choice = jedna z wartości, noul = true/false (z prawdopodobieństwem).
+# gorsza: wartość uznawana za "gorszą" - gdy pewność etykiety < 0,6, silnik liczy zachowawczo,
+#         jakby etykieta miała tę wartość (priorytet wyższy, wolontariusz nie jedzie "na ślepo").
+# Kolejność osi = kolejność w prompcie klasyfikatora.
+
+osie:
+  # ---- osie z dokumentacji architektury
+  event_type:
+    typ: choice
+    wartosci: [medical, accident, fire, missing_person, aftermath_of_natural_disaster, daily_help, other]
+    opis: Główna kategoria zdarzenia.
+  life_danger:
+    typ: noul
+    gorsza: true
+    opis: Czy ktoś może zginąć bez szybkiej pomocy.
+  critical_time:
+    typ: noul
+    gorsza: true
+    opis: Czy liczą się minuty (okno krytyczne).
+  injured_people:
+    typ: choice
+    wartosci: ["0", "1", "2-5", "6+"]
+    opis: Liczba poszkodowanych (LLM czyszczący lub basal-omni).
+  safe_for_volunteers:
+    typ: noul
+    gorsza: false
+    opis: Czy wolontariusz bez przeszkolenia może bezpiecznie dojechać i pomóc.
+  hands_demand:
+    typ: choice
+    wartosci: [low, high]
+    opis: Czy trzeba wielu osób (scenariusz 3).
+
+  # ---- nowe osie (pod scenariusze powodziowe i luki w pomocy)
+  critical_condition:
+    typ: choice
+    wartosci: [none, cardiac_arrest, heart_attack_or_collapse, injury_without_bleeding, drowning]
+    # bez 'gorsza': niepewna kategoria jest tylko oznaczana do sprawdzenia (inaczej każde sprzątanie piwnicy byłoby P1)
+    opis: Rodzaj stanu, od którego zależy okno krytyczne (okna w rules.yaml).
+  trapped:
+    typ: noul
+    gorsza: true
+    opis: Ktoś jest odcięty lub nie może sam wyjść (zalana klatka, zablokowany pojazd, zawalony dom).
+  escalating:
+    typ: noul
+    gorsza: true
+    opis: Sytuacja pogarsza się w czasie (woda przybywa, ogień się rozprzestrzenia).
+  vulnerable_people:
+    typ: choice
+    wartosci: [none, child, senior, disability_or_illness]
+    opis: Najbardziej narażona osoba na miejscu.
+  extra_hazard:
+    typ: choice
+    wartosci: [none, electricity, gas, chemicals, structural]
+    gorsza: electricity
+    opis: Dodatkowe zagrożenie na miejscu. Blokuje wolontariuszy (zob. blokady w rules.yaml).
+  access_blocked:
+    typ: noul
+    gorsza: true
+    opis: Zalane lub zablokowane drogi - wydłuża ETA służb i wolontariusza.
+  address_uncertain:
+    typ: noul
+    gorsza: true
+    opis: Zgłaszający podał sprzeczne lub niepełne miejsce. Nie wysyłamy wolontariuszy bez potwierdzenia adresu.
+  equipment_needed:
+    typ: choice
+    wartosci: [none, pump, boat, car, stretcher]
+    opis: Sprzęt potrzebny do pomocy (mapowany na umiejętności i typ jednostki w rules.yaml).

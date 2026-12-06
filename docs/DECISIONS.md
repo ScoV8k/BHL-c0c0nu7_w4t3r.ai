@@ -49,3 +49,54 @@
   status wolontariusza `oczekuje`/`aktywny`/`nieaktywny` (bez osobnego „szkicu”); zaufanie `trust_level` 1–3.
   Polskie napisy z ogonkami są tylko w interfejsie (mapy etykiet), nie w danych.
   Nazwy pól w TypeScript zostają w camelCase (np. `maxKm` ↔ `max_distance_km`) i będą mapowane przy podłączaniu API.
+  NIEAKTUALNE po review-fixes: backend przeszedł na angielskie klucze etykiet i umiejętności (sekcja niżej);
+  dashboard jest do dostosowania (`first_aid`, `medical`, `injured_people`…).
+
+## Poprawki z przeglądu (branch review-fixes)
+- Tożsamość żądania (PoC): nagłówki `X-Role` (operator|agent), `X-Token`, `X-Operator`; tokeny w env `BHL_OPERATOR_TOKEN`
+  i `BHL_AGENT_TOKEN`. Bez ustawionych tokenów tryb deweloperski (jak dotąd). Z tokenami: zgoda człowieka i `source=operator`
+  tylko od operatora, `actor`/`author`/`approved_by` ustala serwer. Tokeny są współdzielone, bez wygasania: wystarczy na demo.
+- Odrzucone akcje (403/404/409/422) trafiają do `audit_log` z `reason="odrzucone"` i `result.error`.
+- Baza: tryb WAL, `busy_timeout`, `BEGIN IMMEDIATE` przy zapisach na zgłoszeniu, `_bump` z warunkiem na wersję.
+- Treść SMS zadania: `backend/config/sms_warnings.yaml` (ostrzeżenia wg rodzaju, nazwy rodzajów po polsku).
+- Whisper (`whisper/transcribe_to_db.py`) pisze tylko przez `POST /ingest/transcript` (adres: `BHL_API`).
+- Pętla wygaszania braku odpowiedzi w tle: `BHL_EXPIRE_LOOP` (domyślnie włączona; `0` wyłącza), `BHL_EXPIRE_INTERVAL` (domyślnie 30 s).
+- `close_incident` zawsze wymaga zgody człowieka; wyjątek tylko `by_volunteer_sms=True` (KONIEC, scenariusze 1 i 3).
+- `EXTRA_CANDIDATES = 0` zostaje (decyzja zespołu, commit 686a4b5).
+
+## Nazewnictwo etykiet: angielski (review-fixes)
+- Osie, rodzaje zdarzeń i umiejętności mają angielskie klucze, takie jak w `basal/classify.py`: `event_type`
+  (`medical`, `accident`, `fire`, `missing_person`, `aftermath_of_natural_disaster`, `daily_help`, `other`), `life_danger`,
+  `critical_time`, `injured_people` (`"0"`, `"1"`, `"2-5"`, `"6+"`), `safe_for_volunteers`, `hands_demand` (`low`, `high`).
+  Tak/nie to `true`/`false`. Umiejętności: `first_aid`, `car`, `search`, `cleanup`, `care`, `carrying`, `transport`.
+- Polski zostaje wyłącznie w danych: transkrypcje, streszczenia, adresy, treść SMS-ów, nazwy rodzajów w `kind_names`.
+- Backend waliduje wartości etykiet (`repo.LABEL_VALUES`), a test `test_classifier_contract.py` porównuje słownictwo backendu
+  ze słownikiem klasyfikatora, więc rozjazd nazw (znalezisko I1) kończy się czerwonym testem, nie cichym 422 na demo.
+- Poza zakresem (nadal polskie identyfikatory): statusy zgłoszeń/przydziałów/jednostek (`nowe`, `zgoda`, `wolna`),
+  typy jednostek (`karetka`, `straz`), komendy SMS (TAK/NIE/KONIEC), nazwy kolumn bazy i klucze YAML silnika reguł.
+
+## Otwarte decyzje (do uzgodnienia z osobą B)
+- R3: przy włączonych tokenach agent nigdy nie przeprowadzi zatwierdzonego `dispatch`/`close`, bo zgodę honoruje tylko token
+  operatora. Opcje: (a) handler zgody ACP (`session/request_permission`) trzyma token operatora i wysyła akcję z nim,
+  (b) osobny endpoint `/approvals` (operator zatwierdza, agent wykonuje). Nie wdrożone do czasu decyzji.
+- Tokeny są współdzielone (jeden na rolę), bez wygasania. Wystarczy na demo w zamkniętej sieci.
+
+## Etykiety i reguły (branch rules)
+- Osie etykiet są w `backend/config/labels.yaml` (jedno źródło prawdy dla basal-omni, API i silnika). Dodane osie:
+  kategoria_krytyczna, uwiezieni, zagrozenie_narasta, osoby_wrazliwe, zagrozenie_dodatkowe, utrudniony_dojazd,
+  adres_niepewny, potrzebny_sprzet. Powód: scenariusze powodziowe (odcięci przez wodę, piwnica z prądem, niepewny adres).
+- Reguły biznesowe (punkty, progi, reguły twarde, blokady wolontariuszy, okna krytyczne, prędkości, jednostki)
+  są w `backend/config/rules.yaml`. Silnik: `backend/app/rules.py`, zwykły kod, błędna konfiguracja wywala się przy starcie.
+- Okno krytyczne dla `utoniecie` (5 min) to nasza propozycja, do akceptacji zespołu.
+- Wartość `potrzebne_rece`: "mało" / "dużo" (z polskimi znakami, jak w dokumentacji i seedzie).
+- Przegląd reguł na nagraniach R1-R8: usunięto `gorsza` z `kategoria_krytyczna` (niepewna kategoria wymuszała P1),
+  `uwiezieni=tak` blokuje wolontariuszy, +1 pkt za `skutki_zywiolu`, dziecko odcięte przez narastające zagrożenie = P1,
+  6+ poszkodowanych w żywiole = straż (nie 2 karetki), brak jednostki domyślnej dla P4.
+- Otwarte: `zagrozenie_dodatkowe=prad` blokuje wolontariuszy (R2 wychodzi jako tylko służby). Skrypt nagrań numeruje "opcje"
+  inaczej niż dokumentacja (tam 1 = tylko służby, w dokumentacji 1 = tylko wolontariusze) - ujednolicić.
+
+- Nazewnictwo (rules): osie, wartości, rodzaje i umiejętności po angielsku, jak w `basal/classify.py`; tak/nie to `true`/`false`.
+  Nowe osie: `critical_condition` (`none`, `cardiac_arrest`, `heart_attack_or_collapse`, `injury_without_bleeding`, `drowning`),
+  `trapped`, `escalating`, `vulnerable_people` (`none`, `child`, `senior`, `disability_or_illness`), `extra_hazard`
+  (`none`, `electricity`, `gas`, `chemicals`, `structural`), `access_blocked`, `address_uncertain`, `equipment_needed`
+  (`none`, `pump`, `boat`, `car`, `stretcher`). Klucze strukturalne YAML silnika (`punkty`, `progi`, `jesli`...) zostały po polsku.

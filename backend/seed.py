@@ -15,81 +15,81 @@ PHONE_V = "+4850000{:04d}"   # wolontariusze (fikcyjne numery)
 PHONE_C = "+4860000{:04d}"   # obywatele (fikcyjne numery)
 
 # (short, adres, rodzaj, fragmenty rozmowy, streszczenie, poszkodowani, etykiety, wynik silnika)
-# etykiety: zagrożenie_życia, czas_krytyczny, poszkodowani, bezpieczne, ręce, pewność
+# etykiety: life_danger, critical_time, injured_people, safe_for_volunteers, hands_demand, pewność
 INCIDENTS = [
-    dict(short="Odcięci przez wodę, matka z dzieckiem", address="Solec 18", kind="skutki_zywiolu",
+    dict(short="Odcięci przez wodę, matka z dzieckiem", address="Solec 18", kind="aftermath_of_natural_disaster",
          chunks=["Woda wchodzi do mieszkania i nie możemy wyjść z klatki.", "Ulica Solec osiemnaście, parter.",
                  "Jestem z synem, ma osiem lat, woda jest już do kolan i przybywa."],
          summary="Kobieta z 8-letnim synem odcięci przez rosnącą wodę, Solec 18, parter.", victims="2-5",
-         lab=(True, True, "2–5", False, "mało", 0.88),
+         lab=(True, True, "2-5", False, "low", 0.88),
          res=dict(priority="P1", scenario=4, units_needed=1, volunteers_needed=0, skills_required=[],
-                  reasons=["zagrozenie_zycia", "czas_krytyczny", "poszkodowani_2_5"]), dispatch=True),
-    dict(short="Zalana piwnica, senior", address="Wał Miedzeszyński 45", kind="skutki_zywiolu",
+                  reasons=["life_danger", "critical_time", "injured_people_2_5"]), dispatch=True),
+    dict(short="Zalana piwnica, senior", address="Wał Miedzeszyński 45", kind="aftermath_of_natural_disaster",
          chunks=["Mam zalaną piwnicę, a w niej piec i skrzynkę z prądem.", "Wał Miedzeszyński czterdzieści pięć.",
                  "Mieszkam sam, mam siedemdziesiąt dwa lata."],
          summary="Senior sam w domu, woda w piwnicy do połowy schodów, brak zagrożenia życia teraz.", victims="1",
-         lab=(False, False, "1", True, "mało", 0.82),
-         res=dict(priority="P3", scenario=1, units_needed=0, volunteers_needed=1, skills_required=["sprzatanie"],
-                  reasons=["zagrozenie_zycia: nie", "skutki_zywiolu"]), vol="tak_koniec"),
-    dict(short="Zalana piwnica, sąsiadka (duplikat)", address="Wał Miedzeszyński 47", kind="skutki_zywiolu",
+         lab=(False, False, "1", True, "low", 0.82),
+         res=dict(priority="P3", scenario=1, units_needed=0, volunteers_needed=1, skills_required=["cleanup"],
+                  reasons=["life_danger: false", "aftermath_of_natural_disaster"]), vol="tak_koniec"),
+    dict(short="Zalana piwnica, sąsiadka (duplikat)", address="Wał Miedzeszyński 47", kind="aftermath_of_natural_disaster",
          chunks=["Dzwonię w sprawie sąsiada, woda z wału zalewa podwórka.", "Wał Miedzeszyński czterdzieści siedem."],
          summary="Sąsiadka zgłasza to samo zdarzenie co Wał Miedzeszyński 45.", victims="1",
-         lab=(False, False, "1", True, "mało", 0.7),
-         res=dict(priority="P3", scenario=1, units_needed=0, volunteers_needed=1, skills_required=["sprzatanie"],
+         lab=(False, False, "1", True, "low", 0.7),
+         res=dict(priority="P3", scenario=1, units_needed=0, volunteers_needed=1, skills_required=["cleanup"],
                   reasons=["duplikat"]), cancel="Duplikat zgłoszenia Wał Miedzeszyński 45"),
-    dict(short="Brak wody pitnej, niemowlę", address="Targowa 27", kind="pomoc_codzienna",
+    dict(short="Brak wody pitnej, niemowlę", address="Targowa 27", kind="daily_help",
          chunks=["Od wczoraj nie mamy wody w kranie, jest awaria po zalaniu.", "Mamy niemowlę i dwie starsze osoby.",
                  "Ulica Targowa dwadzieścia siedem."],
          summary="Rodzina bez wody pitnej, niemowlę i dwie starsze osoby, bez zagrożenia życia.", victims="2-5",
-         lab=(False, False, "2–5", True, "mało", 0.9),
+         lab=(False, False, "2-5", True, "low", 0.9),
          res=dict(priority="P3", scenario=1, units_needed=0, volunteers_needed=1, skills_required=["transport"],
-                  reasons=["pomoc_codzienna"]), vol="tak"),
-    dict(short="Samochód w wodzie, adres niepewny", address="Grochowska 114", kind="wypadek",
+                  reasons=["daily_help"]), vol="tak"),
+    dict(short="Samochód w wodzie, adres niepewny", address="Grochowska 114", kind="accident",
          chunks=["Auto stoi w wodzie na ulicy, silnik zgasł.", "Na Grochowskiej, to znaczy na Puławskiej, nie, na Grochowskiej sto czternaście.",
                  "Mąż siedzi w środku, woda sięga do drzwi."],
          summary="Kierowca w samochodzie zalanym do drzwi; adres niepewny (Grochowska 114 róg Kordeckiego).", victims="1",
-         lab=(True, True, "1", False, "mało", 0.55),
+         lab=(True, True, "1", False, "low", 0.55),
          res=dict(priority="P2", scenario=4, units_needed=1, volunteers_needed=0, skills_required=[],
-                  reasons=["czas_krytyczny", "etykieta do sprawdzenia: zagrozenie_zycia 0.55"])),
-    dict(short="Zasłabnięcie: nie reaguje (scena C)", address="Długa 12", kind="medyczne",
+                  reasons=["critical_time", "etykieta do sprawdzenia: life_danger 0.55"])),
+    dict(short="Zasłabnięcie: nie reaguje (scena C)", address="Długa 12", kind="medical",
          chunks=["Mężczyzna zasłabł na ulicy i nie reaguje.", "Ulica Długa dwanaście."],
          summary="Mężczyzna ok. 60 lat zasłabł na ul. Długiej 12, nie reaguje.", victims="1",
-         lab=(True, True, "1", True, "mało", 0.87),
-         res=dict(priority="P1", scenario=2, units_needed=1, volunteers_needed=1, skills_required=["pierwsza_pomoc"],
+         lab=(True, True, "1", True, "low", 0.87),
+         res=dict(priority="P1", scenario=2, units_needed=1, volunteers_needed=1, skills_required=["first_aid"],
                   gap=dict(unit="karetka", eta_min=28, window_min=10),
-                  reasons=["zagrozenie_zycia", "czas_krytyczny", "ETA służb 28 min > okno 10 min"]), vol="tak"),
-    dict(short="Pytanie o ewakuację, senior", address="Nowy Świat 12", kind="pomoc_codzienna",
+                  reasons=["life_danger", "critical_time", "ETA służb 28 min > okno 10 min"]), vol="tak"),
+    dict(short="Pytanie o ewakuację, senior", address="Nowy Świat 12", kind="daily_help",
          chunks=["Słyszałam w radiu, że mają ewakuować ludzi z naszej okolicy.", "Nowy Świat dwanaście, czwarte piętro.",
                  "Mam kłopot z chodzeniem po schodach."],
          summary="Starsza kobieta pyta o ewakuację, jest sucho, bez zagrożenia.", victims="0",
-         lab=(False, False, "0", True, "mało", 0.93),
-         res=dict(priority="P4", scenario=1, units_needed=0, volunteers_needed=1, skills_required=["opieka"],
-                  reasons=["pomoc_codzienna"]), vol="czeka"),
-    dict(short="Sklep zalewany, worki z piaskiem", address="Radzymińska 210", kind="skutki_zywiolu",
+         lab=(False, False, "0", True, "low", 0.93),
+         res=dict(priority="P4", scenario=1, units_needed=0, volunteers_needed=1, skills_required=["care"],
+                  reasons=["daily_help"]), vol="czeka"),
+    dict(short="Sklep zalewany, worki z piaskiem", address="Radzymińska 210", kind="aftermath_of_natural_disaster",
          chunks=["Prowadzę mały sklep na Radzymińskiej dwieście dziesięć.", "Woda wlewa się do garażu i na zaplecze.",
                  "Potrzebuję worków z piaskiem i kilku osób do układania."],
          summary="Zalewany sklep i garaż, brak poszkodowanych, potrzebne ręce do worków z piaskiem.", victims="0",
-         lab=(False, False, "0", True, "dużo", 0.84),
-         res=dict(priority="P3", scenario=3, units_needed=0, volunteers_needed=4, skills_required=["noszenie"],
-                  reasons=["skutki_zywiolu", "potrzebne_rece: dużo"]), vol="wielu"),
-    dict(short="Zasłabnięcie, wolne karetki (scena B)", address="Długa 12", kind="medyczne",
+         lab=(False, False, "0", True, "high", 0.84),
+         res=dict(priority="P3", scenario=3, units_needed=0, volunteers_needed=4, skills_required=["carrying"],
+                  reasons=["aftermath_of_natural_disaster", "hands_demand: high"]), vol="wielu"),
+    dict(short="Zasłabnięcie, wolne karetki (scena B)", address="Długa 12", kind="medical",
          chunks=["Mężczyzna zasłabł, nie reaguje."], summary="Zasłabnięcie, ETA karetki 8 min < okno 10 min.", victims="1",
-         lab=(True, True, "1", True, "mało", 0.9),
-         res=dict(priority="P1", scenario=4, units_needed=1, volunteers_needed=0, skills_required=["pierwsza_pomoc"],
+         lab=(True, True, "1", True, "low", 0.9),
+         res=dict(priority="P1", scenario=4, units_needed=1, volunteers_needed=0, skills_required=["first_aid"],
                   gap=dict(unit="karetka", eta_min=8, window_min=10),
-                  reasons=["zagrozenie_zycia", "czas_krytyczny", "ETA służb 8 min <= okno 10 min"])),
-    dict(short="Zaginiony chłopiec, poszukiwania", address="Park Skaryszewski", kind="zaginiecie",
+                  reasons=["life_danger", "critical_time", "ETA służb 8 min <= okno 10 min"])),
+    dict(short="Zaginiony chłopiec, poszukiwania", address="Park Skaryszewski", kind="missing_person",
          chunks=["Zaginął mój syn, dziesięć lat, poszedł do parku Skaryszewskiego i nie wrócił."],
          summary="Zaginięcie 10-letniego chłopca w rejonie parku Skaryszewskiego.", victims="1",
-         lab=(False, True, "1", True, "dużo", 0.8),
-         res=dict(priority="P2", scenario=3, units_needed=1, volunteers_needed=5, skills_required=["poszukiwania"],
-                  reasons=["zaginiecie", "potrzebne_rece: dużo"]), vol="wielu"),
-    dict(short="Wypadek na zalanej jezdni", address="Puławska 100", kind="wypadek",
+         lab=(False, True, "1", True, "high", 0.8),
+         res=dict(priority="P2", scenario=3, units_needed=1, volunteers_needed=5, skills_required=["search"],
+                  reasons=["missing_person", "hands_demand: high"]), vol="wielu"),
+    dict(short="Wypadek na zalanej jezdni", address="Puławska 100", kind="accident",
          chunks=["Zderzenie dwóch aut na zalanej Puławskiej.", "Jedna osoba ranna, krwawi z głowy."],
          summary="Zderzenie dwóch aut, jedna osoba ranna z krwawieniem.", victims="1",
-         lab=(True, True, "1", False, "mało", 0.86),
+         lab=(True, True, "1", False, "low", 0.86),
          res=dict(priority="P1", scenario=4, units_needed=2, volunteers_needed=0, skills_required=[],
-                  reasons=["zagrozenie_zycia", "wypadek"])),
+                  reasons=["life_danger", "accident"])),
     dict(short="(nowe, bez oceny) zgłoszenie SMS", address=None, kind=None, source="sms",
          chunks=["Pomocy, w piwnicy woda po pas, Okopowa"], summary=None, victims=None, lab=None, res=None),
 ]
@@ -103,8 +103,11 @@ def jitter(rng, m):
 def run(seed=42, reset=False):
     """Wypełnia bazę danymi testowymi (używane też przez testy)."""
     rng = random.Random(seed)
-    if reset and db.DB_PATH.exists():
-        db.DB_PATH.unlink()
+    if reset:
+        for suffix in ("", "-wal", "-shm"):             # tryb WAL zostawia pliki pomocnicze
+            f = db.DB_PATH.with_name(db.DB_PATH.name + suffix)
+            if f.exists():
+                f.unlink()
     db.init()
     now = datetime.now(timezone.utc)
     with db.conn() as c:
@@ -117,9 +120,9 @@ def run(seed=42, reset=False):
                 c.execute("INSERT INTO units(callsign,type,status,lat,lon) VALUES(?,?,?,?,?)",
                           (f"{typ[:3].upper()}-{i}", typ, st, lat, lon)); n += 1
         # wolontariusze: 12, aktywni, ze zgodą
-        skill_sets = [["pierwsza_pomoc", "samochod"], ["sprzatanie", "noszenie"], ["poszukiwania"], ["opieka", "transport"],
-                      ["sprzatanie", "noszenie", "samochod"], ["pierwsza_pomoc"], ["poszukiwania", "samochod"],
-                      ["noszenie"], ["transport", "samochod"], ["sprzatanie"], ["opieka"], ["pierwsza_pomoc", "noszenie"]]
+        skill_sets = [["first_aid", "car"], ["cleanup", "carrying"], ["search"], ["care", "transport"],
+                      ["cleanup", "carrying", "car"], ["first_aid"], ["search", "car"],
+                      ["carrying"], ["transport", "car"], ["cleanup"], ["care"], ["first_aid", "carrying"]]
         for i, sk in enumerate(skill_sets):
             vid = repo.register_volunteer(PHONE_V.format(i + 1), actor="seed", c=c)
             lat, lon = jitter(rng, 2500)
@@ -141,11 +144,11 @@ def run(seed=42, reset=False):
             if t["res"] is None:
                 continue
             z, ck, pos, bez, rece, conf = t["lab"]
-            labels = {"rodzaj_zdarzenia": dict(value=t["kind"], confidence=conf),
-                      "zagrozenie_zycia": dict(value=z, confidence=conf), "czas_krytyczny": dict(value=ck, confidence=conf),
-                      "poszkodowani": dict(value=pos, confidence=conf),
-                      "bezpieczne_dla_wolontariusza": dict(value=bez, confidence=conf),
-                      "potrzebne_rece": dict(value=rece, confidence=conf)}
+            labels = {"event_type": dict(value=t["kind"], confidence=conf),
+                      "life_danger": dict(value=z, confidence=conf), "critical_time": dict(value=ck, confidence=conf),
+                      "injured_people": dict(value=pos, confidence=conf),
+                      "safe_for_volunteers": dict(value=bez, confidence=conf),
+                      "hands_demand": dict(value=rece, confidence=conf)}
             repo.evaluate_incident(iid, t["summary"], {"victims": t["victims"]}, labels, t["res"], actor="seed", c=c)
             if t.get("cancel"):
                 repo.cancel_incident(iid, t["cancel"], "seed", c=c)

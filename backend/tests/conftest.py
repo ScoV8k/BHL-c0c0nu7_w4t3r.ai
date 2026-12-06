@@ -1,5 +1,7 @@
-import sys, pathlib
+import os, sys, pathlib
 import pytest
+
+os.environ.setdefault("BHL_EXPIRE_LOOP", "0")      # pętla wygaszania w tle nie działa w testach (włączają ją same testy)
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
